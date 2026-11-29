@@ -15,7 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tests" / "py"), str(ROOT / "scraper"), str(ROOT / "tests" / "fixtures")]
-from conftest import build_copy, sample_catalog, shops_cfg  # noqa: E402,F401  (fixtures re-used)
+from conftest import build_copy, sample_catalog, shops_cfg, _no_github_summary  # noqa: E402,F401  (fixtures re-used)
 
 playwright = pytest.importorskip("playwright.sync_api")
 TEST_JPG = (ROOT / "site" / "og-image.jpg").read_bytes()
