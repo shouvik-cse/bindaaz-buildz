@@ -353,3 +353,30 @@ describe("Stock and real prices (from the first full crawl of 4 shops, Nov 2026)
     assert.ok(BB.D.ram.find(r => r.id === "x1"));
   });
 });
+
+describe("Editing / 3D graphics cards", () => {
+  const gpu = (id, s, m, p, b = "nvidia") => ({ id, s, c: "gpu", n: `${m} card`, p, st: 1, u: `https://${id}`, m });
+  const cpus = [{ id: "c1", s: "Star Tech", c: "cpu", n: "i5-14400F", p: 17400, st: 1, u: "https://c1", m: "i5-14400f" },
+                { id: "c2", s: "Star Tech", c: "cpu", n: "i7-14700", p: 37700, st: 1, u: "https://c2", m: "i7-14700" }];
+  test("TC-E36 [decision table, FR-17] editing builds pick NVIDIA when one fits, else Intel Arc, AMD only as a last resort", () => {
+    const nv = engine(); nv.applyCatalog(miniCatalog([...cpus, gpu("g1", "Ryans", "rx6500xt", 19700), gpu("g2", "Star Tech", "rtx3060", 45000), gpu("g3", "Ryans", "arcb580", 42000)]));
+    assert.equal(nv.build(130000, "creator").x.gpu.b, "nvidia");
+    const arc = engine(); arc.applyCatalog(miniCatalog([...cpus, gpu("g1", "Ryans", "rx6500xt", 19700), gpu("g3", "Ryans", "arcb580", 42000)]));
+    assert.equal(arc.build(130000, "creator").x.gpu.b, "intel", "no NVIDIA in stock: Intel Arc before AMD");
+    const amd = engine(); amd.applyCatalog(miniCatalog([...cpus, gpu("g1", "Ryans", "rx7600", 32000)]));
+    assert.equal(amd.build(130000, "creator").x.gpu.b, "amd", "only AMD in stock: still a working build");
+    const own = engine({ gpu: "rx6600" }); own.applyCatalog(miniCatalog([...cpus, gpu("g2", "Star Tech", "rtx3060", 45000), gpu("g4", "Ryans", "rx6600", 30000)]));
+    assert.equal(own.build(130000, "creator").x.gpu.id, "rx6600", "a card the user picks is always kept");
+  });
+  test("TC-E37 [regression DEF-28] an editing build doesn't pair a strong CPU with a very weak graphics card", () => {
+    const BB = engine(); BB.applyCatalog(miniCatalog([...cpus, gpu("g1", "Ryans", "rx6500xt", 19700), gpu("g2", "Star Tech", "rtx3060", 45000)]));
+    const x = BB.build(110000, "creator").x;
+    assert.notEqual(x.gpu.id, "rx6500xt", `${x.cpu.n} + ${x.gpu.n}: i7-14700 + RX 6500 XT was the real ৳1.1 lakh result`);
+  });
+  test("TC-E38 [EP] shop names: Ryans' stock code removed, a cut name ends in '…'", () => {
+    const BB = engine();
+    assert.equal(BB.cleanName("ASUS PRIME B760-PLUS D4 DDR4 Intel Motherboar ... 02.01.006.428"), "ASUS PRIME B760-PLUS D4 DDR4 Intel Motherboar…");
+    assert.equal(BB.cleanName("AFOX B650D5-MA-V2 DDR5 AMD Motherboard 02.02.743.25"), "AFOX B650D5-MA-V2 DDR5 AMD Motherboard");
+    assert.equal(BB.cleanName("Intel Core i5-14400F Processor"), "Intel Core i5-14400F Processor");
+  });
+});
