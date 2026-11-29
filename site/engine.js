@@ -176,8 +176,13 @@ BB.listing=o=>{if(isFixed(o))return null;if(o.live)return{url:o.url,shop:o.shop,
    (an instalment, a "save" amount, a bundle price): with 3+ in-stock listings, anything under
    BB.LOW x the median is not used. Out-of-stock listings are never used. */
 BB.LOW=0.6;
+/* shop names as shown: Ryans' stock code ("... 02.01.006.428") removed, a cut name ends in "…" (the crawler completes names
+   from the next price update on; this also tidies names saved before that) */
+const cleanName=BB.cleanName=n=>{n=String(n||'').replace(/\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$/,'');
+ return /(\.{2,}|…)/.test(n)?n.replace(/\s*(\.{2,}|…).*$/,'')+'…':n};
 const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 BB.applyCatalog=function(j){BB.META=j;BB.CAT=j.items||[];const LIVE=BB.LIVE={};
+ for(const it of BB.CAT)it.n=cleanName(it.n);
  const offers={};
  for(const it of BB.CAT)if(it.m&&it.st&&it.p)(offers[it.m]=offers[it.m]||[]).push(it);
  for(const m in offers){const o=offers[m],md=o.length>=3?median(o.map(i=>i.p)):0;
@@ -243,10 +248,16 @@ function minRest(c,g,rq){let best=null;
  return best}
 function score(c,g,use){
  if(use==='gaming')return .3*c.g+.7*g.g-Math.max(0,g.g-c.g-25)*.6-(g.id!=='none'?Math.max(0,c.g-g.g-40)*.4:0);
- if(use==='creator')return .5*c.c+.4*g.c+.1*g.g;
+ if(use==='creator'){
+  // editing / 3D: NVIDIA (CUDA, NVENC: Premiere, Resolve, Blender) > Intel Arc (good video encoding) > AMD,
+  // and the graphics card must not be far weaker than the processor
+  const gc=g.c*(g.b==='nvidia'?1.12:g.b==='intel'?1.0:.85);
+  return .5*c.c+.4*gc+.1*g.g-Math.max(0,c.c-gc-30)*.5}
  return .85*c.c+.15*c.g+.05*g.g}
+let gpuBrands=null;   // editing builds: which graphics card brands may be picked automatically
 function pool(){const cp=O.cpu,gp=O.gpu;
- return[C.filter(c=>c.id===cp||(avail(c)&&(cp==='any'||c.b===cp))),G.filter(g=>g.id===gp||(avail(g)&&(gp==='any'||g.b===gp)))]}
+ return[C.filter(c=>c.id===cp||(avail(c)&&(cp==='any'||c.b===cp))),
+        G.filter(g=>g.id===gp||(avail(g)&&(gp==='any'||g.b===gp)&&(gp!=='any'||!gpuBrands||g.id==='none'||gpuBrands.includes(g.b))))]}
 const ORDER={gaming:['psu','cooler','case','board','ssd','case','cooler'],creator:['cooler','psu','board','ssd','case'],office:['case','psu','board','ssd','cooler']};
 function upgrade(x,budget,use){
  const cap=budget>=300000?4:budget>=160000?3:budget>=90000?2:1;
@@ -260,7 +271,13 @@ function search(budget,use,rq){MEMO.clear();const[cs,gs]=pool();let best=null,mi
   const sc=score(c,g,use)-m.t*1e-6;if(!best||sc>best.sc)best={sc,x:m.x}}
  return best?{x:upgrade(best.x,budget,use)}:{min:minT}}
 /* A520/A620 boards are used only when nothing else fits the budget */
-function attempt(budget,use,rq){allowA=false;let r=search(budget,use,rq);if(!r.x&&O.avoidA){allowA=true;r=search(budget,use,rq);allowA=false}return r}
+function attempt0(budget,use,rq){allowA=false;let r=search(budget,use,rq);if(!r.x&&O.avoidA){allowA=true;r=search(budget,use,rq);allowA=false}return r}
+/* editing / 3D: NVIDIA first; Intel Arc if no NVIDIA card fits; AMD only if neither does (or the user picks it) */
+function attempt(budget,use,rq){
+ if(use!=='creator'||O.gpu!=='any')return attempt0(budget,use,rq);
+ for(const brands of [['nvidia'],['nvidia','intel'],null]){gpuBrands=brands;const r=attempt0(budget,use,rq);gpuBrands=null;
+  if(r.x&&(r.x.gpu.id!=='none'||!brands))return r}
+ return attempt0(budget,use,rq)}
 /* Bigger budgets (৳1.5 lakh+): when RAM or storage is on Auto, try more of it, in the order that
    suits the use, and keep it only if the build still gets the same processor and graphics card
    (editing builds: within 5% of the same CPU/GPU score). So extra memory or storage never
