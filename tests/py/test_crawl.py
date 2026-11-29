@@ -294,3 +294,29 @@ def test_ryans_codes_and_cut_names(shown, alt, href, want):
     from bs4 import BeautifulSoup
     card = BeautifulSoup(f'<div><img alt="{alt}"><a href="{href}">{shown}</a></div>', "html.parser").div
     assert crawl.full_name(shown, card, href) == want
+
+
+# Tech Land's real card (saved by "Check shops", 30 Nov 2026): a "Save" badge sits on the photo, the price is below the name
+TECHLAND_SAVE_CARDS = """<div class="grid">""" + "".join(f"""
+<div class="v2-card-lift products-list__item"><div class="text-center h-full flex flex-col">
+ <a href="https://www.techlandbd.com/{slug}"><div class="v2-img-wrap"><span class="bg-red-600">Save: ৳{save}</span>
+  <img src="https://www.techlandbd.com/cache/images/{slug}.webp"></div></a>
+ <div class="badge">Chattogram Branch Sales Start Dec 2</div>
+ <a href="https://www.techlandbd.com/{slug}" class="block"><h2 class="v2-card-title">{name}</h2></a>
+ <div class="mt-auto"><div class="flex"><div class="text-red-600 font-bold">৳{now}</div>
+  <div class="text-gray-500 line-through">৳{was}</div></div><button>Buy Now</button></div>
+</div></div>""" for slug, name, save, now, was in [
+    ("intel-core-i3-12100t", "Intel Core i3 12100T 12th Gen Alder Lake LGA 1700 Processor", "3,100", "13,400", "16,500"),
+    ("amd-ryzen-5-pro-5650ge", "AMD Ryzen 5 PRO 5650GE 4.4GHz Processor with Radeon Graphics", "2,001", "15,999", "18,000"),
+]) + "</div>"
+
+
+def test_techland_save_badge_is_not_the_card():
+    """TC-K25 [regression DEF-29] Tech Land: 98% of products had no price because the "Save: ৳3,100" photo badge was
+    taken as the whole product box. The sale price under the name is read, not the badge or the crossed-out price."""
+    shop = {"name": "Tech Land", "base": "https://www.techlandbd.com", "categories": {}}
+    cards = crawl.parse_listing(TECHLAND_SAVE_CARDS, "https://www.techlandbd.com/pc-components/processor", shop)
+    got = {c["n"]: (c["p"], c["st"]) for c in cards}
+    assert got == {"Intel Core i3 12100T 12th Gen Alder Lake LGA 1700 Processor": (13400, 1),
+                   "AMD Ryzen 5 PRO 5650GE 4.4GHz Processor with Radeon Graphics": (15999, 1)}
+    assert all(c["i"] for c in cards), "photo still found"

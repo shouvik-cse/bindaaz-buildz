@@ -129,7 +129,7 @@ def get(url):
     return "failed", ""
 
 
-OLD_RX = re.compile(r"old|regular|save|emi|was|strike|before|off|mrp|discount-amount", re.I)
+OLD_RX = re.compile(r"old|regular|save|emi|was|strike|line-through|before|off|mrp|discount-amount", re.I)
 LEAF_RX = re.compile(r"^(?:(?:৳|Tk\.?|BDT)\s*[\d,]{3,}(?:\.\d+)?|[\d,]{3,}(?:\.\d+)?\s*(?:৳|Tk\.?))$")
 
 
@@ -276,7 +276,8 @@ def cards_generic(soup, url, skip_paths):
             if len(others) > 1:
                 break
             node = parent
-            txt = clean(node.get_text(" "))
+            # a "Save: ৳3,100" badge on the photo (Tech Land) is not the price: keep growing to the real one
+            txt = NOISE_RX.sub(" ", clean(node.get_text(" ")))
             if PRICE_RX.search(txt) or OOS_RX.search(txt):
                 card = node
                 break
