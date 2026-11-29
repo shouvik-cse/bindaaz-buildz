@@ -46,10 +46,17 @@ def sample_catalog(tmp_path_factory, shops_cfg):
     return data
 
 
-def build_copy(tmp: Path, catalog: dict | None, base="https://bindaaz-buildz.smart-builder.workers.dev", drop_images=False):
+GOOGLE_FILE = "google1a2b3c4d5e6f7a8b.html"
+GOOGLE_TEXT = "google-site-verification: google1a2b3c4d5e6f7a8b.html"
+
+
+def build_copy(tmp: Path, catalog: dict | None, base="https://bindaaz-buildz.smart-builder.workers.dev", drop_images=False,
+               extra: dict | None = None):
     """Copy the project to tmp, add the catalogue, run scraper/build_site.py, return the dist folder."""
     proj = tmp / "proj"
     shutil.copytree(ROOT, proj, ignore=shutil.ignore_patterns("dist", "tests", ".git", "__pycache__", "*.zip"))
+    for name, text in (extra or {}).items():   # files a real repo may also hold, e.g. a Google verification file
+        (proj / "site" / name).write_text(text, encoding="utf-8")
     if catalog is not None:
         c = {k: v for k, v in catalog.items() if not k.startswith("_")}
         if drop_images:
@@ -75,5 +82,6 @@ def build_copy(tmp: Path, catalog: dict | None, base="https://bindaaz-buildz.sma
 
 @pytest.fixture(scope="session")
 def built_site(tmp_path_factory, sample_catalog):
-    dist, log = build_copy(tmp_path_factory.mktemp("site"), sample_catalog)
+    # like the live repo, the site folder also holds a Google Search Console verification file (not a web page)
+    dist, log = build_copy(tmp_path_factory.mktemp("site"), sample_catalog, extra={GOOGLE_FILE: GOOGLE_TEXT})
     return dist

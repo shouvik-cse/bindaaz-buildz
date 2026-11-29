@@ -25,7 +25,9 @@ def test_clean_base(raw, expect):
 
 
 def html_files(dist):
-    return [p for p in dist.rglob("*.html")]
+    """The web pages of the site. Other .html files that sit in the site folder, such as a Google or Bing
+    verification file (one line of text, no <html>), are not pages and are not checked as pages."""
+    return [p for p in dist.rglob("*.html") if "<html" in p.read_text(encoding="utf-8")[:2000].lower()]
 
 
 def test_no_placeholders_or_double_scheme(built_site):
@@ -68,7 +70,9 @@ def test_titles_and_descriptions_unique(built_site):
         if f.name == "404.html":
             continue
         t = f.read_text(encoding="utf-8")
-        title = re.search(r"<title>(.*?)</title>", t, re.S).group(1)
+        m = re.search(r"<title>(.*?)</title>", t, re.S)
+        assert m, f"{f.relative_to(built_site)} has no <title>"
+        title = m.group(1)
         assert re.search(r'<meta name="description" content="[^"]{30,}"', t), f
         assert title not in titles, f"same title on {f} and {titles.get(title)}"
         titles[title] = f
@@ -141,3 +145,12 @@ def test_source_page_works_unbuilt():
     """TC-S12 [regression DEF-07] site/index.html loads its logo and engine by plain relative paths."""
     t = (Path(build_site.SITE) / "index.html").read_text(encoding="utf-8")
     assert 'src="engine.js"' in t and 'src="logo.webp"' in t and "__ROOT__" not in t
+
+
+def test_verification_files_are_published_unchanged(built_site):
+    """TC-S14 [regression DEF-22] a Google Search Console verification file kept in site/ is copied to the
+    live site byte for byte, and isn't mistaken for a web page (it has no <title>; the SEO tests failed on it)."""
+    from conftest import GOOGLE_FILE, GOOGLE_TEXT
+    f = built_site / GOOGLE_FILE
+    assert f.read_text(encoding="utf-8") == GOOGLE_TEXT
+    assert f not in html_files(built_site)
