@@ -34,7 +34,7 @@ import requests
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from classify import classify  # noqa: E402
+from classify import classify, EST  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOPS = ROOT / "scraper" / "shops.json"
@@ -374,6 +374,9 @@ def item_id(url):
     return hashlib.sha1(url.encode()).hexdigest()[:10]
 
 
+LOW_PRICE = 0.3   # a CPU/GPU listed under 30% of its usual price is not used by the builder
+
+
 def finish(raw, shop, cat):
     out = []
     for c in raw:
@@ -381,6 +384,11 @@ def finish(raw, shop, cat):
         it = {"id": item_id(c["u"]), "s": shop, "c": cat, "n": c["n"], "p": c["p"], "st": c["st"], "u": c["u"]}
         if c.get("i"):
             it["i"] = c["i"]
+        if model and c["p"] and c["p"] < LOW_PRICE * EST.get(model, 0):
+            # far below what this model costs: almost always a misread price (EMI, part payment, accessory).
+            # Keep the listing for All Products, but don't let the builder pick it as "cheapest".
+            it["low"] = 1
+            model = None
         if model:
             it["m"] = model
         if attrs:
@@ -443,6 +451,15 @@ def main():
         done = {(r[0], r[1]) for r in report}
         items += [i for i in old.get("items", []) if (i["s"], i["c"]) not in done]
 
+    # a shop may list one product in two categories (same page = same id): keep the first
+    seen, unique = set(), []
+    for i in items:
+        if i["id"] not in seen:
+            seen.add(i["id"])
+            unique.append(i)
+    if len(unique) < len(items):
+        print(f"{len(items) - len(unique)} duplicate listings removed")
+    items = unique
     counts = {s["name"]: sum(1 for i in items if i["s"] == s["name"]) for s in cfg}
     shops = [n for n, c in counts.items() if c]          # shops that have prices
     OUT.write_text(json.dumps({"updated": now(), "shops": shops, "shopsAll": list(counts), "shopCounts": counts, "items": items},

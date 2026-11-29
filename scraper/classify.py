@@ -25,6 +25,16 @@ def _table(block):
     return re.findall(r"\{id:'([^']+)',n:'([^']+)'", src[start:end])
 
 
+def _estimates():
+    """Typical price of each CPU / graphics card model (the engine's built-in table), for sanity checks."""
+    src = INDEX.read_text(encoding="utf-8")
+    out = {}
+    for block in ("C", "G"):
+        start = src.index(f"const {block}=[")
+        out.update({m: int(p) for m, p in re.findall(r"\{id:'([^']+)',[^}]*?\bp:(\d+)", src[start:src.index("];", start)])})
+    return out
+
+
 def _cpu_patterns():
     pats = []
     for mid, name in _table("C"):
@@ -54,6 +64,7 @@ def _gpu_patterns():
     return pats
 
 
+EST = _estimates()
 CPU_P = _cpu_patterns()
 GPU_P = _gpu_patterns()
 

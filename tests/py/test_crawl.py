@@ -1,6 +1,7 @@
 """FR-10: crawler (scraper/crawl.py) – price/stock/photo extraction, pagination, robustness.
 Unit tests on single cards, then an integration test of the whole crawl against sample pages."""
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -251,3 +252,30 @@ def test_catalogue_lists_every_configured_shop(sample_catalog):
     assert want == ["Star Tech", "Ryans", "Tech Land", "PCB Store"]
     assert sample_catalog["shopsAll"] == want
     assert all(sample_catalog["shopCounts"][s] > 100 for s in want)
+
+
+def test_duplicate_listings_are_kept_once(tmp_path, monkeypatch):
+    """TC-K22 [regression DEF-23] a product a shop lists in two categories (same URL) is saved once, so the
+    catalogue check (no duplicate ids) passes. Found in the first full crawl of all 4 shops."""
+    page = '<div class="p-item"><a class="p-item-name" href="https://www.techlandbd.com/x">Samsung 990 PRO 1TB NVMe SSD</a><span class="p-item-price">14,500৳</span></div>'
+    shop = {"name": "Tech Land", "base": "https://www.techlandbd.com",
+            "categories": {"ssd": "/pc-components/ssd", "cooler": "/pc-components/cpu-cooler"}}
+    monkeypatch.setattr(crawl, "get", lambda url: (200, page) if "page=" not in url else (200, ""))
+    monkeypatch.setattr(crawl, "SHOPS", tmp_path / "shops.json")
+    (tmp_path / "shops.json").write_text(json.dumps({"shops": [shop]}))
+    monkeypatch.setattr(crawl, "OUT", tmp_path / "catalog.json")
+    monkeypatch.setattr(sys, "argv", ["crawl.py"])
+    assert crawl.main() == 0
+    items = json.loads((tmp_path / "catalog.json").read_text())["items"]
+    assert len(items) == 1 and len({i["id"] for i in items}) == 1
+
+
+@pytest.mark.parametrize("price, usable", [(41_000, False), (126_000, True), (1_695_000, True)])
+def test_suspiciously_cheap_model_listing_is_not_used(price, usable):
+    """TC-K23 [BVA, DEF-24] a CPU/GPU listed under 30% of its usual price (RTX 5090 ≈ ৳4.2 lakh) is almost always a
+    misread price; it stays listed but the builder doesn't use it. Expensive listings (৳16.95 lakh) stay usable:
+    the builder takes the cheapest one anyway."""
+    raw = [{"n": "MSI GeForce RTX 5090 32G LIGHTNING Z 32GB GDDR7 Graphics Card", "p": price, "st": 1,
+            "u": f"https://www.startech.com.bd/x{price}"}]
+    it = crawl.finish(raw, "Star Tech", "gpu")[0]
+    assert ("m" in it) == usable and ("low" in it) == (not usable)
