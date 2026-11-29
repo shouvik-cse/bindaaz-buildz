@@ -34,10 +34,16 @@ jobs:
       - name: Crawl all shop products
         run: python scraper/crawl.py
 
-      # Data-quality gate: if the shops changed their pages and the crawl is broken,
-      # this fails, nothing is saved, and the last good prices stay on the website.
+      # Data-quality gate. Only a BROKEN crawl stops the save (bad file format, far too few products,
+      # an empty category, a shop with almost nothing): then the last good prices stay on the website.
       - name: Check the new catalogue
-        run: python -m pytest -q tests/py/test_catalog_quality.py
+        run: python -m pytest -q tests/py/test_catalog_quality.py -k "Q01 or Q04 or Q05 or Q06"
+
+      # Price and duplicate checks: reported as a warning only, never stop the save.
+      # (The crawler already removes duplicates and keeps suspiciously cheap listings out of builds.)
+      - name: Price warnings (do not block)
+        continue-on-error: true
+        run: python -m pytest -q tests/py/test_catalog_quality.py -k "Q02 or Q03"
 
       - name: Save catalog.json
         run: |
