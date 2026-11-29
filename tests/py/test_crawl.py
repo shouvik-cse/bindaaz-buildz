@@ -129,7 +129,7 @@ def test_integration_prices_match_source(sample_catalog):
         if i["st"] and key in expected:
             assert i["p"] == expected[key], f"{i['s']} {i['n']}: {i['p']} != {expected[key]}"
             checked += 1
-    assert checked > 600  # every in-stock product of all 5 shops (130 each)
+    assert checked > 480  # every in-stock product of all 4 shops (130 each)
 
 
 def test_integration_classification_rate(sample_catalog):
@@ -150,11 +150,11 @@ def test_integration_photos_found(sample_catalog):
 
 def test_integration_discovers_renamed_category_pages(sample_catalog):
     """TC-K13 [error guessing] when a shop's configured category paths 404, the crawler finds the
-    category through the link with that name on the shop's menu page (Sumash Tech sample)."""
-    got = {i["c"] for i in sample_catalog["items"] if i["s"] == "Sumash Tech"}
+    category through the link with that name on the shop's menu page (PCB Store sample)."""
+    got = {i["c"] for i in sample_catalog["items"] if i["s"] == "PCB Store"}
     assert got == {"cpu", "cooler", "board", "ram", "ssd", "gpu", "psu", "case"}
-    urls = [i["u"] for i in sample_catalog["items"] if i["s"] == "Sumash Tech"]
-    assert all(u.startswith("https://www.sumashtech.com/") for u in urls)
+    urls = [i["u"] for i in sample_catalog["items"] if i["s"] == "PCB Store"]
+    assert all(u.startswith("https://pcbstore.com.bd/") for u in urls)
 
 
 def test_path_paging_and_woocommerce_cards():
@@ -169,7 +169,7 @@ def test_path_paging_and_woocommerce_cards():
 
 
 def test_opencart_cards_ignore_old_and_tax_price():
-    """TC-K15 [EP] OpenCart cards (PCB Store, Sumash Tech): current price, not old price or 'Ex Tax' line; 'call for price' = out of stock."""
+    """TC-K15 [EP] OpenCart cards (PCB Store): current price, not old price or 'Ex Tax' line; 'call for price' = out of stock."""
     html = fixture_shops.opencart_page([("Gigabyte GeForce RTX 5060 Eagle OC 8GB Graphics Card", 41800, True), ("PNY RTX 2060 12GB", 0, False)])
     shop = {"name": "C", "base": "https://pcbstore.com.bd", "categories": {}}
     a, b = crawl.parse_listing(html, "https://pcbstore.com.bd/pc-components/graphics-card", shop)
@@ -231,23 +231,23 @@ def test_cut_names_are_completed(shown, alt, want):
     'Price In Bangladesh' are removed, so the classifier sees the real model name."""
     from bs4 import BeautifulSoup
     card = BeautifulSoup(f'<div><a href="/p"><img src="/i.jpg" alt="{alt}"></a><a href="/p">{shown}</a></div>', "html.parser").div
-    assert crawl.full_name(shown, card, "https://www.sumashtech.com/p") == want
+    assert crawl.full_name(shown, card, "https://pcbstore.com.bd/p") == want
 
 
-def test_integration_sumash_names_are_complete_and_classified(sample_catalog):
-    """TC-K20 [integration] every Sumash Tech product in the sample crawl has its full name (none end in '...')
+def test_integration_cut_names_are_complete_and_classified(sample_catalog):
+    """TC-K20 [integration] every product of the sample shop that cuts names has its full name (none end in '...')
     and as many are usable by the builder as at the shops that show full names."""
-    sm = [i for i in sample_catalog["items"] if i["s"] == "Sumash Tech"]
-    pc = [i for i in sample_catalog["items"] if i["s"] == "PCB Store"]
+    sm = [i for i in sample_catalog["items"] if i["s"] == "PCB Store"]
+    pc = [i for i in sample_catalog["items"] if i["s"] == "Tech Land"]
     assert sm and not any(i["n"].endswith("...") or "Price In Bangladesh" in i["n"] for i in sm)
     usable = lambda xs: sum(1 for i in xs if "m" in i or "a" in i)
     assert usable(sm) == usable(pc)
 
 
 def test_catalogue_lists_every_configured_shop(sample_catalog):
-    """TC-K21 [FR-08] the catalogue names all 5 configured shops with a product count each, so the site can list
+    """TC-K21 [FR-08] the catalogue names all 4 configured shops with a product count each, so the site can list
     every shop even if one had a bad day."""
     want = [s["name"] for s in json.loads((ROOT / "scraper/shops.json").read_text())["shops"]]
-    assert want == ["Star Tech", "Ryans", "Tech Land", "PCB Store", "Sumash Tech"]
+    assert want == ["Star Tech", "Ryans", "Tech Land", "PCB Store"]
     assert sample_catalog["shopsAll"] == want
     assert all(sample_catalog["shopCounts"][s] > 100 for s in want)

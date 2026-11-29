@@ -1,6 +1,6 @@
 # বিন্দাজ Buildz
 
-A PC-builder website for Bangladesh. Pick a budget in taka (plus a CPU or GPU if you like) and it suggests a complete, balanced build from **real products currently listed by Star Tech, Ryans, Tech Land, PCB Store and Sumash Tech**, using the lowest in-stock price for every part. Every 6 hours a crawler reads every product in each shop's component categories, along with its price and stock status.
+A PC-builder website for Bangladesh. Pick a budget in taka (plus a CPU or GPU if you like) and it suggests a complete, balanced build from **real products currently listed by Star Tech, Ryans, Tech Land and PCB Store**, using the lowest in-stock price for every part. Every 6 hours a crawler reads every product in each shop's component categories, along with its price and stock status.
 
 ```
 site_config.json         your address, affiliate links, Search Console / Bing codes, Analytics id
@@ -89,9 +89,9 @@ Every "Buy at …" button, product card, price-guide row and copied build list g
 I couldn't open the shops' pages while building this. The page addresses in `scraper/shops.json` are:
 
 - **Star Tech, Ryans:** taken from their site menus.
-- **Tech Land:** only the processor page is confirmed; the other seven are my best guesses.
+- **Tech Land:** working in live crawls (graphics card and RAM pages also confirmed by search).
+- **Star Tech:** all eight category pages confirmed (November 2026).
 - **PCB Store:** all eight category pages confirmed.
-- **Sumash Tech:** processor, motherboard and graphics card pages confirmed; for the rest the crawler tries the likely address, then finds the link by name in the shop's menu.
 
 Run **Actions → Check shops** (about 3 minutes) after changing `shops.json`: its Summary page shows, per shop, how many products were found and why any category failed.
 

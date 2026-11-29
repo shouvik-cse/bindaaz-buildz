@@ -87,6 +87,8 @@ def classify(cat, name, price=None):
         return None, None
     if price and price < MIN_PRICE.get(cat, 0):
         return None, None
+    if cat == "ram" and re.search(r"\bECC\b|L?RDIMM|REGISTERED|\bSERVER\b", u):  # server memory doesn't fit desktop boards
+        return None, None
 
     if cat == "cpu":
         if re.search(r"THREADRIPPER|XEON|EPYC|COOLER ONLY", u):
@@ -173,7 +175,10 @@ def classify(cat, name, price=None):
             return None, None
         if re.search(r"(?:CASE|CASING) FAN|FAN FOR", u):
             return None, None
-        small = bool(re.search(r"M-?ATX|MICRO|ITX|MINI TOWER", u)) and not re.search(r"MID[- ]?TOWER|FULL[- ]?TOWER|E-?ATX", u)
+        # "mATX Mid Tower" is still a Micro-ATX case: what decides is whether full-size ATX boards fit
+        rest = re.sub(r"M-?ATX|MICRO[- ]?ATX|MICROATX|MINI[- ]?ITX|\bITX\b", " ", u)
+        full = re.search(r"\bATX\b|E-?ATX|FULL[- ]?TOWER", rest)
+        small = bool(re.search(r"M-?ATX|MICRO|ITX|MINI[- ]?TOWER|SMALL[- ]?TOWER", u)) and not full
         p = price or 0
         t = 1 if p < 4500 else 2 if p < 8500 else 3 if p < 13500 else 4
         return None, {"atx": int(not small), "t": t if not small else min(t, 1)}

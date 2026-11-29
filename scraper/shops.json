@@ -73,45 +73,6 @@
     "psu": "/pc-components/power-supply",
     "case": "/pc-components/casing"
    }
-  },
-  {
-   "name": "Sumash Tech",
-   "base": "https://www.sumashtech.com",
-   "discover": [
-    "/category/desktop-components",
-    "/pc-builder"
-   ],
-   "categories": {
-    "cpu": "/category/components-processor",
-    "cooler": [
-     "/category/components-cpu-cooler",
-     "/category/cpu-cooler"
-    ],
-    "board": [
-     "/category/components-motherboard",
-     "/category/motherboard"
-    ],
-    "ram": [
-     "/category/components-ram",
-     "/category/ram"
-    ],
-    "ssd": [
-     "/category/components-ssd",
-     "/category/ssd"
-    ],
-    "gpu": [
-     "/category/components-graphics-card",
-     "/category/graphics-card"
-    ],
-    "psu": [
-     "/category/components-power-supply",
-     "/category/power-supply"
-    ],
-    "case": [
-     "/category/components-casing",
-     "/category/casing"
-    ]
-   }
   }
  ]
 }
