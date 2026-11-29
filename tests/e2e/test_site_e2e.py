@@ -323,3 +323,18 @@ def test_U21_shop_menu_lists_all_four_shops(browser, site_url):
     p.wait_for_timeout(400)
     shops = set(p.eval_on_selector_all("#cgrid a.pcard", "cs => cs.map(c => c.querySelector('.sh, .shop')?.textContent || c.textContent)"))
     assert shops and all("PCB Store" in t for t in shops)
+
+
+def test_U22_only_in_stock_parts_and_other_shops_suggested(browser, site_url):
+    """TC-U22 [FR-08, DEF-25] there is no 'include out-of-stock parts' switch; no part in the build or its swap menu is out of
+    stock; parts sold by several shops show 'also in stock at' with the other shops' prices and links."""
+    p = new_page(browser)
+    ready(p, site_url + "/")
+    assert p.locator("#stockOnly").count() == 0
+    sheet = p.inner_text("#sheet").lower()
+    assert "out of stock" not in sheet
+    opts = " ".join(p.eval_on_selector_all("#sheet select[data-slot] option", "os => os.map(o => o.textContent)")).lower()
+    assert "out of stock" not in opts
+    alts = p.locator("#sheet .alts a")
+    assert alts.count() >= 1
+    assert alts.first.get_attribute("target") == "_blank" and alts.first.get_attribute("href").startswith("http")

@@ -25,4 +25,8 @@ jobs:
         env:
           SHOP: ${{ inputs.shop }}
         run: |
-          if [ -n "$SHOP" ]; then python scraper/crawl.py --check --shop "$SHOP"; else python scraper/crawl.py --check; fi
+          if [ -n "$SHOP" ]; then python scraper/crawl.py --check --save-html pages --shop "$SHOP"; else python scraper/crawl.py --check --save-html pages; fi
+      # a copy of each listing page the crawler read: download it from this run's page (Artifacts) to inspect a layout
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shop-pages, path: pages/, retention-days: 7 }

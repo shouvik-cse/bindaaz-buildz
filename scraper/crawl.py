@@ -200,13 +200,23 @@ def page_url(base, n, paging="query"):
 
 
 TAIL_RX = re.compile(r"\s*[-–|]?\s*(?:best\s+)?price\s+in\s+(?:bangladesh|bd)(?:\s+\d{4})?\s*$|\s+in\s+bd\s*$", re.I)
-CUT_RX = re.compile(r"\s*(?:\.{2,}|…)\s*$")
+CUT_RX = re.compile(r"\s*(?:\.{2,}|…).*$")          # "Name cut here ..." (and anything a shop adds after the dots)
+SKU_RX = re.compile(r"\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$")  # Ryans' own stock code at the end: "02.02.743.25"
+
+
+UPPER = {"rtx", "gtx", "rx", "xt", "gt", "amd", "asus", "msi", "rog", "tuf", "ddr4", "ddr5", "ssd", "nvme", "oc", "atx",
+         "matx", "itx", "rgb", "argb", "psu", "hdd", "usb", "wifi", "aio", "pcie", "gddr6", "gddr7"}
+
+
+def nice_case(words):
+    """'asus rog astral geforce rtx 5090 32gb' -> 'ASUS ROG Astral Geforce RTX 5090 32GB' (names rebuilt from a link)."""
+    return " ".join(w.upper() if w.lower() in UPPER or re.search(r"\d", w) else w.capitalize() for w in words.split())
 
 
 def full_name(name, card, href=""):
     """Shops cut long names on listing cards ("MSI PRO B760M-E DDR5 Micro-ATX M..."). The full name
     is usually still in the link title or the photo's alt text; failing that, in the product URL."""
-    name = TAIL_RX.sub("", clean(name or ""))
+    name = TAIL_RX.sub("", SKU_RX.sub("", clean(name or "")))
     if card is not None and (CUT_RX.search(name) or len(name) < 12):
         stem = CUT_RX.sub("", name).lower()
         opts = [clean(x.get("title")) for x in card.find_all(["a", "h2", "h3", "h4", "div", "span"]) if x.get("title")]
@@ -219,7 +229,7 @@ def full_name(name, card, href=""):
             slug = urlparse(href).path.rstrip("/").rsplit("/", 1)[-1]
             words = re.sub(r"[-_]+", " ", re.sub(r"\.\w+$", "", slug)).strip()
             if words.lower().startswith(stem[:12].replace("-", " ")) and len(words) > len(stem):
-                return TAIL_RX.sub("", words)
+                return TAIL_RX.sub("", nice_case(words))
     return CUT_RX.sub("", name)
 
 
@@ -358,6 +368,9 @@ def crawl_listing(shop, base, max_pages):
         if status != 200:
             print(f"    page {n}: {status}", file=sys.stderr)
             return items, (status if n == 1 else None)
+        if n == 1 and SAVE_DIR:   # keep a copy of the page, so a layout problem can be inspected later
+            name = re.sub(r"[^\w]+", "_", shop["name"] + urlparse(url).path).strip("_")[:80]
+            (SAVE_DIR / f"{name}.html").write_text(html, encoding="utf-8")
         cards = parse_listing(html, url, shop)
         new = [c for c in cards if c["u"] not in seen]
         if not new:
@@ -374,6 +387,7 @@ def item_id(url):
     return hashlib.sha1(url.encode()).hexdigest()[:10]
 
 
+SAVE_DIR = None   # set by --save-html
 LOW_PRICE = 0.3   # a CPU/GPU listed under 30% of its usual price is not used by the builder
 
 
@@ -404,8 +418,13 @@ def main():
     ap.add_argument("--shop")
     ap.add_argument("--cat")
     ap.add_argument("--pages", type=int, default=MAX_PAGES)
+    ap.add_argument("--save-html", metavar="DIR", help="save page 1 of every category (to inspect a shop's layout)")
     args = ap.parse_args()
     cfg = json.loads(SHOPS.read_text(encoding="utf-8"))["shops"]
+    global SAVE_DIR
+    if args.save_html:
+        SAVE_DIR = Path(args.save_html)
+        SAVE_DIR.mkdir(parents=True, exist_ok=True)
 
     if args.test:
         host = urlparse(args.test).netloc

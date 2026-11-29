@@ -312,3 +312,44 @@ describe("NFR-02 performance", () => {
     assert.ok(avg < 300, `average ${avg.toFixed(1)} ms`);
   });
 });
+
+describe("Stock and real prices (from the first full crawl of 4 shops, Nov 2026)", () => {
+  const items = [
+    { id: "a", s: "Star Tech", c: "gpu", n: "MSI RTX 5060", p: 42000, st: 1, u: "https://x/a", i: "https://x/a.jpg", m: "rtx5060" },
+    { id: "b", s: "Ryans", c: "gpu", n: "Zotac RTX 5060", p: 40500, st: 0, u: "https://x/b", m: "rtx5060" },
+    { id: "c", s: "Ryans", c: "gpu", n: "ASUS RTX 5070", p: 82000, st: 0, u: "https://x/c", m: "rtx5070" },
+    { id: "d", s: "Star Tech", c: "cpu", n: "AMD Ryzen 5 7600", p: 23000, st: 1, u: "https://x/d", m: "r5-7600" },
+  ];
+  const offer = (id, s, p, st = 1, m = "rtx5060") => ({ id, s, c: "gpu", n: `${s} RTX 5060 8GB`, p, st, u: `https://${id}`, m });
+  test("TC-E32 [FR-08, DEF-25] out-of-stock listings are never used; another shop's in-stock offer is used and the others are suggested", () => {
+    const BB = engine();
+    BB.applyCatalog(miniCatalog([offer("a", "Tech Land", 45000, 0), offer("b", "Star Tech", 66999), offer("c", "Ryans", 75900), offer("d", "PCB Store", 69000)]));
+    const L = BB.LIVE.rtx5060;
+    assert.equal(L.shop, "Star Tech", "the cheaper Tech Land offer is out of stock, so Star Tech's should be used");
+    assert.equal(L.price, 66999);
+    assert.deepEqual(Array.from(L.alts, a => a.shop), ["PCB Store", "Ryans"], "other shops with it in stock, cheapest first");
+  });
+  test("TC-E33 [BVA, DEF-26] a listing under 60% of the other shops' median is a misread price and is skipped (needs 3+ offers)", () => {
+    const BB = engine();
+    BB.applyCatalog(miniCatalog([offer("a", "Ryans", 35000), offer("b", "Star Tech", 66999), offer("c", "Tech Land", 69999), offer("d", "PCB Store", 75900)]));
+    assert.equal(BB.LIVE.rtx5060.price, 66999, "the ৳35,000 RTX 5060 (real Ryans listing) must not be used");
+    assert.equal(BB.LIVE.rtx5060.skipped, 1);
+    const two = engine();
+    two.applyCatalog(miniCatalog([offer("a", "Ryans", 35000), offer("b", "Star Tech", 66999)]));
+    assert.equal(two.LIVE.rtx5060.price, 35000, "with only 2 offers there is no reliable median, so nothing is skipped");
+  });
+  test("TC-E34 [FR-08, DEF-25] swap menus list only parts in stock", () => {
+    const BB = engine();
+    BB.applyCatalog(miniCatalog(items));
+    const x = BB.build(150000, "gaming").x;
+    for (const slot of ["cpu", "gpu", "board", "ram", "ssd", "psu", "case", "cooler"])
+      for (const o of BB.options(slot, x)) assert.ok(BB.inStock(o) || o.id === "stock" || o.id === "none", `${slot}: ${o.n} is out of stock`);
+  });
+  test("TC-E35 [BVA, DEF-26] RAM / board / SSD / PSU listed at under half the price of comparable parts is skipped", () => {
+    const ram = (id, p, s = "Star Tech") => ({ id, s, c: "ram", n: `${id} 16GB DDR4 3200MHz Desktop RAM`, p, st: 1, u: `https://${id}`, a: { mem: "DDR4", gb: 16, k: 1, mhz: 3200 } });
+    const BB = engine();
+    BB.applyCatalog(miniCatalog([...items, ram("x1", 15600), ram("x2", 15000), ram("x3", 18800), ram("adata", 4000, "Ryans")]));
+    assert.ok(!BB.D.ram.find(r => r.id === "adata"), "16 GB DDR4 at ৳4,000 (real Ryans listing) must not be offered");
+    assert.ok(BB.D.ram.find(r => r.id === "x1"));
+  });
+});

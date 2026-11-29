@@ -96,7 +96,7 @@ select:focus,input:focus,button:focus-visible{outline:2px solid var(--vio);outli
 .sp-pop{position:fixed;z-index:50;display:grid;gap:6px;padding:8px;background:var(--panel2);border:1px solid var(--vio);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.55)}
 .sp-pop input[type=search]{height:42px}.sp-list{list-style:none;margin:0;padding:0;overflow:auto;overscroll-behavior:contain}
 .sp-o{padding:9px 10px;border-radius:8px;cursor:pointer;font-size:15px;line-height:1.35}.sp-o.act{background:rgba(157,92,255,.2)}@media(hover:hover){.sp-o:hover{background:rgba(157,92,255,.2)}}
-.sp-o[aria-selected=true]{color:var(--vio2);font-weight:600}.sp-g{padding:10px 10px 2px;font:600 12px "Chakra Petch",system-ui,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}.sp-none{padding:10px;color:var(--mute)}
+.sp-o[aria-selected=true]{color:var(--vio2);font-weight:600}.sp-g{padding:10px 10px 2px;font:600 12px "Chakra Petch",system-ui,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}.sp-none{padding:10px;color:var(--mute)}.sp-o.off{opacity:.45;cursor:not-allowed}.alts a{color:var(--vio2)}
 @media(max-width:600px){.sp-pop{left:8px!important;right:8px;width:auto!important;top:auto!important;bottom:8px!important;max-height:72vh;border-radius:16px}}
 #pq{max-width:420px;margin:0 0 12px}
 .checks{padding:18px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 18px}
@@ -218,7 +218,7 @@ input[type=range]{height:44px;touch-action:pan-y}
       <div><label class="l" for="ssdP">Storage</label>
         <select id="ssdP"><option value="0">Auto (512 GB–2 TB)</option><option value="1000">1 TB</option><option value="2000">2 TB</option><option value="4000">4 TB</option></select></div>
     </div>
-    <div class="fg"><label class="ck stockck"><input type="checkbox" id="stockOnly" checked> Only Use Parts in Stock</label>
+    <div class="fg"><p class="note stockck">Only parts in stock right now are used. If one shop is out of stock, another shop's offer is used.</p>
     <p class="note" style="margin:4px 0 0">The build updates as you change anything.</p></div>
   </form>
 
@@ -310,12 +310,12 @@ function spOpen(sel,btn){spClose();
  const el=document.createElement('div');el.className='sp-pop';el.setAttribute('role','dialog');el.setAttribute('aria-label',btn.getAttribute('aria-label'));
  el.innerHTML=`<input type="search" placeholder="Search, e.g. ${sel.dataset.slot==='gpu'||sel.id==='gpuP'?'5060 or 9070':sel.dataset.slot==='board'?'B650 or WiFi':sel.dataset.slot==='ram'?'32 GB':sel.dataset.slot==='ssd'?'1 TB':'7600 or i5'}" aria-label="Search" autocomplete="off" enterkeyhint="go"><ul class="sp-list" role="listbox"></ul>`;
  document.body.append(el);const q=el.firstChild,ul=el.lastChild;
- const opts=[...sel.querySelectorAll('option')].map(o=>({v:o.value,t:o.textContent,g:o.parentElement.tagName==='OPTGROUP'?o.parentElement.label:'',on:o.selected}));
+ const opts=[...sel.querySelectorAll('option')].map(o=>({v:o.value,t:o.textContent,g:o.parentElement.tagName==='OPTGROUP'?o.parentElement.label:'',on:o.selected,off:o.disabled}));
  let act=Math.max(0,opts.findIndex(o=>o.on)),shown=opts;
  const draw=()=>{const w=q.value.toLowerCase().split(/\s+/).filter(Boolean);shown=opts.filter(o=>w.every(x=>(o.t+' '+o.g).toLowerCase().includes(x)));act=Math.min(act,Math.max(0,shown.length-1));let g='';
-  ul.innerHTML=shown.length?shown.map((o,i)=>{const h=o.g&&o.g!==g?`<li class="sp-g" role="presentation">${esc(o.g)}</li>`:'';g=o.g;return h+`<li class="sp-o${i===act?' act':''}" role="option" data-i="${i}" aria-selected="${o.on}">${esc(o.t)}</li>`}).join(''):'<li class="sp-none">No match. Try fewer words.</li>';
+  ul.innerHTML=shown.length?shown.map((o,i)=>{const h=o.g&&o.g!==g?`<li class="sp-g" role="presentation">${esc(o.g)}</li>`:'';g=o.g;return h+`<li class="sp-o${i===act?' act':''}${o.off?' off':''}" role="option" data-i="${i}" aria-selected="${o.on}"${o.off?' aria-disabled="true"':''}>${esc(o.t)}</li>`}).join(''):'<li class="sp-none">No match. Try fewer words.</li>';
   ul.querySelector('.act')?.scrollIntoView({block:'nearest'})};
- const pick=i=>{const o=shown[i];if(!o)return;spClose(true);if(sel.value!==o.v){sel.value=o.v;sel.dispatchEvent(new Event('change',{bubbles:true}))}};
+ const pick=i=>{const o=shown[i];if(!o||o.off)return;spClose(true);if(sel.value!==o.v){sel.value=o.v;sel.dispatchEvent(new Event('change',{bubbles:true}))}};
  q.addEventListener('input',()=>{act=0;draw()});
  q.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();act=Math.min(shown.length-1,act+1);draw()}else if(e.key==='ArrowUp'){e.preventDefault();act=Math.max(0,act-1);draw()}else if(e.key==='Enter'){e.preventDefault();pick(act)}else if(e.key==='Escape'){e.preventDefault();spClose(true)}else if(e.key==='Tab')spClose()});
  ul.addEventListener('pointerdown',e=>e.preventDefault());ul.addEventListener('click',e=>{const li=e.target.closest('[data-i]');if(li)pick(+li.dataset.i)});
@@ -332,12 +332,12 @@ $('gpuP').innerHTML='<option value="any">Auto: Best for My Budget</option><optio
 spEnhance($('cpuP'));spEnhance($('gpuP'));
 new MutationObserver(()=>{for(const x of $('sheet').querySelectorAll('select[data-slot]'))spEnhance(x)}).observe($('sheet'),{childList:true});
 let use='gaming',cur=null,note='',more=null;
-function sync(){Object.assign(BB.opt,{stockOnly:$('stockOnly').checked,ram:+$('ramP').value,ssd:+$('ssdP').value,cpu:$('cpuP').value,gpu:$('gpuP').value})}
+function sync(){Object.assign(BB.opt,{stockOnly:true,ram:+$('ramP').value,ssd:+$('ssdP').value,cpu:$('cpuP').value,gpu:$('gpuP').value})}
 function partRow(k,x){const o=x[k],L=BB.listing(o),op=BB.options(k,x).sort((a,b)=>(b===o)-(a===o));
- const shopLine=BB.OV[o.id]!=null?'Your price':L?`${L.price?'':'Estimated price · '}${L.stock?'':'<b class="oos">out of stock</b> · '}${o.live?'':'<span class="ln">cheapest: '+esc(L.name)+' · </span>'}${esc(L.shop)}`:(BB.META&&!['none','stock'].includes(o.id)?'Estimated price, not listed by any shop':'');
+ const shopLine=BB.OV[o.id]!=null?'Your price':L?`${L.price?'':'Estimated price · '}${L.stock?'':'<b class="oos">out of stock</b> · '}${o.live?'':'<span class="ln">cheapest: '+esc(L.name)+' · </span>'}${esc(L.shop)}${L.alts&&L.alts.length?`<span class="alts"> · also in stock at ${L.alts.slice(0,3).map(a=>`<a href="${esc(BB.buy(a.url,a.shop))}" target="_blank" rel="${rel(a.shop)}">${esc(a.shop)} ${tk(a.price)}</a>`).join(', ')}</span>`:''}`:(BB.META&&!['none','stock'].includes(o.id)?'Estimated price, not listed by any shop':'');
  return`<li class="row">${thumb(L&&L.img,k)}<div class="info"><span class="cat">${LAB[k]}</span><div class="nm">${esc(o.n)}</div><div class="sp">${esc(o.sp)}</div>${shopLine?`<div class="sp">${shopLine}</div>`:''}</div>
   <div class="side"><span class="pr">${pr(o)?tk(pr(o)):'Included'}</span>${L?`<a class="buy" href="${esc(BB.buy(L.url,L.shop))}" target="_blank" rel="${rel(L.shop)}">Buy at ${esc(L.shop)}</a>`:''}</div>
-  ${op.length>1?`<select data-slot="${k}" aria-label="Swap ${LAB[k]}">${op.map(a=>`<option value="${a.id}"${a===o?' selected':''}>${a===o?'Swap '+LAB[k]+'…':esc(a.n)+' · '+(pr(a)-pr(o)>=0?'+':'−')+tk(Math.abs(pr(a)-pr(o)))+(inStock(a)?'':' · out of stock')}</option>`).join('')}</select>`:''}</li>`}
+  ${op.length>1?`<select data-slot="${k}" aria-label="Swap ${LAB[k]}">${op.map(a=>`<option value="${a.id}"${a===o?' selected':''}>${a===o?'Swap '+LAB[k]+'…':esc(a.n)+' · '+(pr(a)-pr(o)>=0?'+':'−')+tk(Math.abs(pr(a)-pr(o)))}</option>`).join('')}</select>`:''}</li>`}
 function render(){sync();spRefresh();const budget=+$('bud').value||0,sh=$('sheet');applied=budget;
  if(!cur){const r=BB.build(budget,use);
   if(!r.x){sh.innerHTML=`<div class="empty"><h3 class="disp" style="font-size:24px;color:var(--ink)">Not Enough for This Combination</h3><p>${isFinite(r.min)?`With these choices the cheapest complete build is <b style="color:var(--vio2)">${tk(r.min)}</b>.`:'No processor here can drive a display without a graphics card. Pick a graphics card or a CPU with built-in graphics.'}</p>${isFinite(r.min)?`<button class="btn" type="button" data-set="${Math.ceil(r.min/1000)*1000}">Set Budget to ${tk(Math.ceil(r.min/1000)*1000)}</button>`:''}</div>`;return}
@@ -370,7 +370,7 @@ $('bud').addEventListener('change',e=>setBudget(+e.target.value||40000));
 $('budr').addEventListener('input',e=>{$('bud').value=e.target.value;applied=+e.target.value;save();rerun()});
 $('presets').addEventListener('click',e=>{const v=e.target.dataset.v;if(v)setBudget(+v)});
 $('use').addEventListener('click',e=>{const v=e.target.dataset.v;if(!v)return;use=v;for(const b of $('use').children)b.setAttribute('aria-pressed',b.dataset.v===v);save();rerun()});
-for(const id of['cpuP','gpuP','ramP','ssdP','stockOnly'])$(id).addEventListener('change',()=>{save();rerun()});
+for(const id of['cpuP','gpuP','ramP','ssdP'])$(id).addEventListener('change',()=>{save();rerun()});
 $('f').addEventListener('submit',e=>e.preventDefault());
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2000)}
 $('sheet').addEventListener('change',e=>{const k=e.target.dataset.slot;if(!k)return;sync();const o=D[k].find(a=>a.id===e.target.value);cur={...cur,[k]:o};note=BB.fix(cur).join(', ');render();mbar()});
@@ -469,11 +469,15 @@ renderPrices();render();mbar();
 async function getJSON(f){try{const r=await fetch(ROOT+f,{cache:'no-cache'});return r.ok?await r.json():null}catch(e){return null}}
 let full=false,fullP=null;
 /* every shop the site reads, with its product count; a shop with no prices this time stays listed */
+/* processor / graphics card pickers: a model no shop has in stock can't be chosen */
+function markStock(){for(const id of['cpuP','gpuP']){const sel=$(id);for(const o of sel.options){const m=(id==='cpuP'?C:G).find(x=>x.id===o.value);if(!m||m.id==='none')continue;
+  const ok=BB.inStock(m);o.disabled=!ok;o.textContent=m.n+(ok?'':' (not in stock)')}
+ if(sel.selectedOptions[0]&&sel.selectedOptions[0].disabled){sel.value='any';sel.dispatchEvent(new Event('change',{bubbles:true}))}sel._sp&&sel._sp()}}
 function fillShops(j){const all=j.shopsAll||j.shops||[],n=j.shopCounts||{};
  $('cshop').innerHTML='<option value="">All Shops</option>'+all.map(x=>{const c=n[x];return`<option value="${esc(x)}"${c===0?' disabled':''}>${esc(x)}${c===0?' (prices updating)':c?` (${c.toLocaleString('en-IN')})`:''}</option>`}).join('')}
 function loadFull(){if(fullP)return fullP;fullP=(async()=>{const j=await getJSON('catalog.json');if(j&&Array.isArray(j.items)&&j.items.length){BB.CAT=j.items;full=true;if(!BB.META){BB.applyCatalog(j);rerun();renderPrices()}}renderCat()})();return fullP}
 (async()=>{let j=await getJSON('parts.json');if(!(j&&Array.isArray(j.items)&&j.items.length)){j=await getJSON('catalog.json');if(j&&j.items&&j.items.length)full=true}
- if(j&&Array.isArray(j.items)&&j.items.length){BB.applyCatalog(j);if(j.total)BB.META.total=j.total;fillShops(j);
+ if(j&&Array.isArray(j.items)&&j.items.length){BB.applyCatalog(j);if(j.total)BB.META.total=j.total;fillShops(j);markStock();
   $('pstatus').textContent=status();renderPrices();rerun()}
  if(full)renderCat();else{try{new IntersectionObserver((es,o)=>{if(es.some(e=>e.isIntersecting)){o.disconnect();loadFull()}},{rootMargin:'600px'}).observe($('products'))}catch(e){loadFull()}}})();
 $('q').addEventListener('focus',()=>loadFull(),{once:true});

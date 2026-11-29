@@ -279,3 +279,18 @@ def test_suspiciously_cheap_model_listing_is_not_used(price, usable):
             "u": f"https://www.startech.com.bd/x{price}"}]
     it = crawl.finish(raw, "Star Tech", "gpu")[0]
     assert ("m" in it) == usable and ("low" in it) == (not usable)
+
+
+@pytest.mark.parametrize("shown, alt, href, want", [
+    ("MSI PRO X870E-S EVO WIFI DDR5 AM5 ATX Motherb ... 02.02.033.", "MSI PRO X870E-S EVO WIFI DDR5 AM5 ATX Motherboard",
+     "https://www.ryans.com/msi-pro-x870e", "MSI PRO X870E-S EVO WIFI DDR5 AM5 ATX Motherboard"),
+    ("AFOX B650D5-MA-V2 DDR5 AMD Motherboard 02.02.743.25", "", "https://www.ryans.com/x", "AFOX B650D5-MA-V2 DDR5 AMD Motherboard"),
+    ("ASUS ROG Astral GeForce RTX 5090 32G...D5S30 7.68TB 2.5 Inch SATAIII Enterp", "",
+     "https://www.ryans.com/asus-rog-astral-geforce-rtx-5090-32gb-gddr7-graphics-card", "ASUS ROG Astral Geforce RTX 5090 32GB GDDR7 Graphics Card"),
+])
+def test_ryans_codes_and_cut_names(shown, alt, href, want):
+    """TC-K24 [regression DEF-27] Ryans cuts names and appends its stock code ("Motherb ... 02.02.033."); the code is removed
+    and the name completed from the photo's alt text or, failing that, from the product link. Real names from the Nov 2026 crawl."""
+    from bs4 import BeautifulSoup
+    card = BeautifulSoup(f'<div><img alt="{alt}"><a href="{href}">{shown}</a></div>', "html.parser").div
+    assert crawl.full_name(shown, card, href) == want

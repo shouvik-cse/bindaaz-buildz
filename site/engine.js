@@ -170,11 +170,22 @@ const inStock=BB.inStock=x=>x.live?x.st!==0:isFixed(x)?true:(BB.META&&x.b)?!!BB.
 const avail=BB.avail=x=>!O.stockOnly||inStock(x)||isFixed(x);
 /* where to buy a part: the shop listing (with affiliate template applied) */
 BB.buy=(url,shop)=>{const t=BB.AFF[shop];return t?t.replace('{url_encoded}',encodeURIComponent(url)).replace('{url}',url):url};
-BB.listing=o=>{if(isFixed(o))return null;if(o.live)return{url:o.url,shop:o.shop,name:o.n,img:o.img,stock:o.st!==0,price:o.p};
- const l=BB.LIVE[o.id];return l?{url:l.url,shop:l.shop,name:l.name,img:l.img,stock:l.stock,price:l.price}:null};
+BB.listing=o=>{if(isFixed(o))return null;if(o.live)return{url:o.url,shop:o.shop,name:o.n,img:o.img,stock:o.st!==0,price:o.p,alts:o.alts||[]};
+ const l=BB.LIVE[o.id];return l?{url:l.url,shop:l.shop,name:l.name,img:l.img,stock:l.stock,price:l.price,alts:l.alts||[]}:null};
+/* A listing far below what the other shops ask for the same model is almost always a misread price
+   (an instalment, a "save" amount, a bundle price): with 3+ in-stock listings, anything under
+   BB.LOW x the median is not used. Out-of-stock listings are never used. */
+BB.LOW=0.6;
+const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 BB.applyCatalog=function(j){BB.META=j;BB.CAT=j.items||[];const LIVE=BB.LIVE={};
- for(const it of BB.CAT){if(!it.m)continue;const L=LIVE[it.m],st=!!(it.st&&it.p);
-  if(!L||(st&&!L.stock)||(st===L.stock&&it.p&&(!L.price||it.p<L.price)))LIVE[it.m]={price:it.p||null,stock:st,shop:it.s,url:it.u,name:it.n,img:it.i||(L&&L.img)}}
+ const offers={};
+ for(const it of BB.CAT)if(it.m&&it.st&&it.p)(offers[it.m]=offers[it.m]||[]).push(it);
+ for(const m in offers){const o=offers[m],md=o.length>=3?median(o.map(i=>i.p)):0;
+  const ok=o.filter(i=>i.p>=BB.LOW*md).sort((a,b)=>a.p-b.p);
+  if(!ok.length)continue;const b=ok[0];
+  // cheapest plausible offer, plus the cheapest offer of every OTHER shop that has it in stock
+  const alts=[],seen=new Set([b.s]);for(const i of ok)if(!seen.has(i.s)){seen.add(i.s);alts.push({shop:i.s,price:i.p,url:i.u,name:i.n})}
+  LIVE[m]={price:b.p,stock:true,shop:b.s,url:b.u,name:b.n,img:b.i||ok.find(i=>i.i)?.i,alts,skipped:o.length-ok.length}}
  for(const it of BB.CAT){const L=it.m&&LIVE[it.m];if(L&&!L.img&&it.i)L.img=it.i}
  const mk={board:[],ram:[],ssd:[],psu:[],case:[],cooler:[]};
  for(const it of BB.CAT){const a=it.a;if(!a||!it.p||!mk[it.c])continue;
@@ -186,6 +197,11 @@ BB.applyCatalog=function(j){BB.META=j;BB.CAT=j.items||[];const LIVE=BB.LIVE={};
   else if(it.c==='case')Object.assign(o,{t:a.t,atx:a.atx,sp:a.atx?'Fits ATX boards':'mATX / ITX boards only',from:[0,0,70000,150000,260000][a.t]});
   else if(it.c==='cooler')Object.assign(o,{cap:a.cap,sp:a.aio?`${a.aio} mm liquid cooler`:a.cap>=200?'Dual-tower air cooler':a.cap<100?'Low-profile air cooler':'Tower air cooler',from:a.cap>=300?280000:a.cap>=230?180000:a.cap>=200?120000:0});
   mk[it.c].push(o)}
+ // same guard as for CPUs/GPUs: a listing under half the median of comparable in-stock parts is a misread price
+ const key={board:o=>o.sp.split(',')[0]+o.mem,ram:o=>o.mem+o.gb+o.sp.split(', ')[1],ssd:o=>o.sp,psu:o=>o.w-o.w%100+o.sp.slice(-6)};
+ for(const c in key){const grp={};for(const o of mk[c])if(o.st)(grp[key[c](o)]=grp[key[c](o)]||[]).push(o.p);
+  const md={};for(const k in grp)if(grp[k].length>=3)md[k]=median(grp[k]);
+  mk[c]=mk[c].filter(o=>!(o.st&&md[key[c](o)]&&o.p<0.5*md[key[c](o)]))}
  const repl=(arr,list,keep)=>{if(list.length<3)return;const k=arr.filter(keep);arr.length=0;arr.push(...k,...list)};
  repl(B,mk.board,()=>0);repl(R,mk.ram,()=>0);repl(S,mk.ssd,()=>0);repl(P,mk.psu,()=>0);repl(K,mk.case,()=>0);repl(Q,mk.cooler,o=>o.id==='stock')};
 
@@ -261,7 +277,7 @@ BB.build=function(budget,use){const rq0={ram:O.ram||16,ssd:O.ssd||512};const r=a
   const y=attempt(budget,use,rq);if(!y.x)continue;const same=y.x.cpu===r.x.cpu&&y.x.gpu===r.x.gpu;
   if(same||score(y.x.cpu,y.x.gpu,use)>=score(r.x.cpu,r.x.gpu,use)*(1-(TRADE[use]||0))){y.more={ram:y.x.ram.gb>r.x.ram.gb,ssd:y.x.ssd.gb>r.x.ssd.gb,same};if(y.more.ram||y.more.ssd)return y}}
  return r};
-BB.options=function(slot,x){return D[slot].filter(o=>{
+BB.options=function(slot,x){return D[slot].filter(o=>avail(o)||o===x[slot]).filter(o=>{
  if(slot==='cpu')return o.s===x.board.s&&boardOk(o,x.board);
  if(slot==='board')return boardOk(x.cpu,o)&&(o.mem===x.ram.mem||!!R.find(r=>r.mem===o.mem));
  if(slot==='gpu')return o.id!=='none'||x.cpu.ig;
