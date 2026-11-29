@@ -37,7 +37,7 @@ def executable_lines(path):
 
 sys.settrace(tracer)
 threading.settrace(tracer)
-rc = pytest.main(["-q", "-p", "no:cacheprovider", str(ROOT / "tests" / "py")])
+rc = pytest.main(["-q", "-p", "no:cacheprovider", str(ROOT / "tests" / "py"), "--ignore", str(ROOT / "tests" / "py" / "test_catalog_quality.py")])
 sys.settrace(None)
 tot_hit = tot_all = 0
 print("\nLine coverage of scraper/*.py:")

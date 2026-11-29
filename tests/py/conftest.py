@@ -15,6 +15,15 @@ import crawl  # noqa: E402
 import shops as fixture_shops  # noqa: E402
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_github_summary():
+    """The sample crawl must not print its shop table on the real GitHub Actions summary page."""
+    saved = os.environ.pop("GITHUB_STEP_SUMMARY", None)
+    yield
+    if saved is not None:
+        os.environ["GITHUB_STEP_SUMMARY"] = saved
+
+
 @pytest.fixture(scope="session")
 def shops_cfg():
     return json.loads((ROOT / "scraper" / "shops.json").read_text(encoding="utf-8"))["shops"]

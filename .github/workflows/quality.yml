@@ -28,7 +28,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q tests/py --junitxml=reports/py.xml
+      # price-data checks (test_catalog_quality.py) run in update-prices.yml on each fresh crawl, not here:
+      # code checks must not fail because of the data the last crawl saved
+      - run: python -m pytest -q tests/py --ignore=tests/py/test_catalog_quality.py --junitxml=reports/py.xml
       - run: python tests/tools/pycov.py
       - uses: actions/upload-artifact@v4
         if: always()
