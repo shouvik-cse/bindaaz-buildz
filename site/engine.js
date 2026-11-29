@@ -176,6 +176,14 @@ BB.listing=o=>{if(isFixed(o))return null;if(o.live)return{url:o.url,shop:o.shop,
    (an instalment, a "save" amount, a bundle price): with 3+ in-stock listings, anything under
    BB.LOW x the median is not used. Out-of-stock listings are never used. */
 BB.LOW=0.6;
+/* air coolers (same rules as scraper/classify.py, so a price list saved before them is also right):
+   small or under ৳2,000 = 95 W class; one brand in the name = that socket only (Arctic Alpine 17 is LGA1700, Alpine 23 AMD) */
+const SMALLQ=/LOW[- ]?PROFILE|AG200|AN600|\bL9|\bL12|ALPINE|\bMINI\b|COMPACT|\b(?:80|90|92) ?MM|X100|DL-200|STOCK|BOX COOLER/,
+      BIGQ=/DUAL[- ]?TOWER|PEERLESS|PHANTOM SPIRIT|AK620|AG620|NH-D15|DARK ROCK PRO|ASSASSIN (?:IV|III|SPIRIT)|FROZEN EDGE|AK500/;
+const coolerFix=BB.coolerFix=(n,p,a)=>{const u=String(n).toUpperCase();if(a.aio){const z=(u.match(/(?<!\d)(120|240|280|360|420)(?!\d)/)||[])[1];return{cap:p<4000?0:z?{120:150,240:230,280:250,360:300,420:320}[z]:a.cap}}
+ const cap=BIGQ.test(u)||p>=5000?220:SMALLQ.test(u)||p<2000?95:150;
+ const i=/\bINTEL\b|LGA ?\d{3,4}|ALPINE 17/.test(u),m=/\bAMD\b|\bAM[45]\b|ALPINE 23/.test(u);
+ return{cap:Math.min(cap,a.cap||cap),sock:i!==m?(i?'intel':'amd'):a.sock}};
 /* shop names as shown: Ryans' stock code ("... 02.01.006.428") removed, a cut name ends in "…" (the crawler completes names
    from the next price update on; this also tidies names saved before that) */
 const cleanName=BB.cleanName=n=>{n=String(n||'').replace(/\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$/,'');
@@ -200,7 +208,7 @@ BB.applyCatalog=function(j){BB.META=j;BB.CAT=j.items||[];const LIVE=BB.LIVE={};
   else if(it.c==='ssd'){if(!a.nv)continue;Object.assign(o,{gb:a.gb,sp:`${a.gb>=1000?a.gb/1000+' TB':a.gb+' GB'} NVMe Gen${a.gen}`,from:a.gen>=5?300000:a.gen>=4?100000:0})}
   else if(it.c==='psu'){const g=/Gold|Platinum|Titanium/.test(a.r);Object.assign(o,{w:a.w,sp:`${a.w} W${a.r?' 80+ '+a.r:''}`,from:g?(a.w>=1000?320000:a.w>=850?220000:120000):0})}
   else if(it.c==='case')Object.assign(o,{t:a.t,atx:a.atx,sp:a.atx?'Fits ATX boards':'mATX / ITX boards only',from:[0,0,70000,150000,260000][a.t]});
-  else if(it.c==='cooler')Object.assign(o,{cap:a.cap,sp:a.aio?`${a.aio} mm liquid cooler`:a.cap>=200?'Dual-tower air cooler':a.cap<100?'Low-profile air cooler':'Tower air cooler',from:a.cap>=300?280000:a.cap>=230?180000:a.cap>=200?120000:0});
+  else if(it.c==='cooler'){const f=coolerFix(it.n,it.p,a);if(!f.cap)continue;Object.assign(o,{cap:f.cap,sock:f.sock,sk:f.sock?` (${f.sock==='intel'?'Intel':'AMD'} only)`:'',sp:a.aio?`${a.aio} mm liquid cooler`:a.cap>=200?'Dual-tower air cooler':a.cap<100?'Low-profile air cooler':'Tower air cooler',from:f.cap>=300?280000:f.cap>=230?180000:f.cap>=200?120000:0});o.sp+=o.sk}
   mk[it.c].push(o)}
  // same guard as for CPUs/GPUs: a listing under half the median of comparable in-stock parts is a misread price
  const key={board:o=>o.sp.split(',')[0]+o.mem,ram:o=>o.mem+o.gb+o.sp.split(', ')[1],ssd:o=>o.sp,psu:o=>o.w-o.w%100+o.sp.slice(-6)};
@@ -215,14 +223,15 @@ const need=BB.need=(c,g)=>c.w+g.w+80;
 const boardOk=BB.boardOk=(c,b)=>b.s===c.s&&b.t>=c.t&&(c.mem==='both'||c.mem===b.mem);
 const boardFit=(c,b)=>boardOk(c,b)&&b.t<=c.t+1;
 const psuOk=BB.psuOk=(c,g,p)=>p.w>=need(c,g)*1.4;
-const coolOk=BB.coolOk=(c,q)=>q.id==='stock'?!!(c.cool&&c.w<=125):q.cap>=c.w;
+const coolFits=BB.coolFits=(c,q)=>!q.sock||q.sock===(/^AM/.test(c.s)?'amd':'intel');
+const coolOk=BB.coolOk=(c,q)=>q.id==='stock'?!!(c.cool&&c.w<=125):q.cap>=c.w&&coolFits(c,q);
 const caseOk=BB.caseOk=(b,g,k)=>(!b.atx||k.atx)&&(!g.big||k.t>=2);
 const checks=BB.checks=function(x){const o=[];
  o.push([x.board.s===x.cpu.s,`CPU socket ${x.cpu.s} matches motherboard`]);
  o.push([x.board.t>=x.cpu.t,x.board.t>=x.cpu.t?`${x.board.sp.split(',')[0]} board is the right class for this CPU`:'Board is too basic for this CPU: pick a higher chipset']);
  o.push([x.ram.mem===x.board.mem,`${x.ram.mem} memory fits a ${x.board.mem} board`]);
  const n=need(x.cpu,x.gpu);o.push([psuOk(x.cpu,x.gpu,x.psu),`Estimated draw ~${n} W on a ${x.psu.w} W PSU`]);
- o.push([coolOk(x.cpu,x.cooler),coolOk(x.cpu,x.cooler)?'Cooler handles the CPU’s heat':'Cooler too weak for this CPU']);
+ o.push([coolOk(x.cpu,x.cooler),coolOk(x.cpu,x.cooler)?'Cooler handles the CPU’s heat':coolFits(x.cpu,x.cooler)?'Cooler too weak for this CPU':'Cooler doesn’t fit this CPU’s socket']);
  o.push([caseOk(x.board,x.gpu,x.case),caseOk(x.board,x.gpu,x.case)?'Board and graphics card fit the case':'Case too small for board or graphics card']);
  o.push([x.gpu.id!=='none'||x.cpu.ig,x.gpu.id!=='none'?'Display from the graphics card':(x.cpu.ig?'Display from the CPU’s built-in graphics':'This CPU has no built-in graphics: add a card')]);
  return o};
@@ -233,12 +242,13 @@ const total=BB.total=x=>SLOTS.reduce((s,k)=>s+pr(x[k]),0);
 const cheapest=BB.cheapest=(arr,f)=>arr.filter(x=>avail(x)&&f(x)).sort((a,b)=>pr(a)-pr(b))[0];
 const MEMO=new Map();const memo=(k,f)=>{let v=MEMO.get(k);if(v===undefined){v=f()??null;MEMO.set(k,v)}return v};
 let allowA=false;
+let qMin=0;   // premium builds (৳2.5 lakh+) get a dual-tower or liquid cooler, not a basic one
 const boardUsable=b=>allowA||!O.avoidA||!b.ent;
 function minRest(c,g,rq){let best=null;
  const boards=memo('b'+c.id,()=>B.filter(b=>avail(b)&&boardFit(c,b)&&boardUsable(b)));
  const s=memo('s'+rq.ssd,()=>cheapest(S,x=>x.gb===rq.ssd)||cheapest(S,x=>x.gb>=rq.ssd));
  const pw=need(c,g)*1.4,p=memo('p'+pw,()=>cheapest(P,x=>x.w>=pw));
- const q=memo('q'+c.id,()=>cheapest(Q,x=>coolOk(c,x)));
+ const q=memo('q'+c.id,()=>cheapest(Q,x=>coolOk(c,x)&&(x.id==='stock'?!qMin:x.cap>=qMin))||cheapest(Q,x=>coolOk(c,x)));
  if(!s||!p||!q)return null;
  for(const b of boards){
   const r=memo('r'+b.mem+rq.ram,()=>cheapest(R,x=>x.mem===b.mem&&x.gb===rq.ram)||cheapest(R,x=>x.mem===b.mem&&x.gb>=rq.ram));if(!r)continue;
@@ -262,10 +272,12 @@ const ORDER={gaming:['psu','cooler','case','board','ssd','case','cooler'],creato
 function upgrade(x,budget,use){
  const cap=budget>=300000?4:budget>=160000?3:budget>=90000?2:1;
  for(const slot of ORDER[use]){const cur=x[slot];
-  const cands=D[slot].filter(o=>avail(o)&&pr(o)>pr(cur)&&(o.from||0)<=budget&&(slot!=='board'||(boardFit(x.cpu,o)&&boardUsable(o)&&o.t<=Math.max(x.cpu.t,cap)))&&(slot!=='ssd'||o.gb===cur.gb)).sort((a,b)=>pr(b)-pr(a));
+  const cands=D[slot].filter(o=>avail(o)&&pr(o)>pr(cur)&&(o.from||0)<=budget&&(slot!=='board'||(boardFit(x.cpu,o)&&boardUsable(o)&&o.t<=Math.max(x.cpu.t,cap)))&&(slot!=='ssd'||o.gb===cur.gb)&&(slot!=='cooler'||(o.cap>=cur.cap&&coolOk(x.cpu,o)))).sort((a,b)=>pr(b)-pr(a));
   for(const o of cands){const y={...x,[slot]:o};if(valid(y)&&total(y)<=budget){x=y;break}}}
  return x}
-function search(budget,use,rq){MEMO.clear();const[cs,gs]=pool();let best=null,minT=Infinity;
+/* premium builds (৳2.5 lakh+) get a dual-tower or liquid cooler when it fits the budget; otherwise the usual rule */
+function search(budget,use,rq){let r=search1(budget,use,rq,budget>=250000?220:0);if(!r.x&&budget>=250000)r=search1(budget,use,rq,0);return r}
+function search1(budget,use,rq,qm){MEMO.clear();qMin=qm;const[cs,gs]=pool();let best=null,minT=Infinity;
  for(const c of cs)for(const g of gs){if(g.id==='none'&&!c.ig)continue;
   const m=minRest(c,g,rq);if(!m)continue;minT=Math.min(minT,m.t);if(m.t>budget)continue;
   const sc=score(c,g,use)-m.t*1e-6;if(!best||sc>best.sc)best={sc,x:m.x}}

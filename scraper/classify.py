@@ -92,6 +92,28 @@ ACCESSORY = re.compile(r"BRACKET|HOLDER|MOUNT(?:ING)? KIT|ACCESSOR|SCREW|\bCABLE
                        r"SPARE|REPLACEMENT|THERMAL PASTE|\bPASTE\b|FAN HUB|CONTROLLER|BACKPLATE|SUPPORT STAND|ANTI[- ]?SAG")
 
 
+SMALL_COOLER = r"LOW[- ]?PROFILE|AG200|AN600|\bL9|\bL12|ALPINE|\bMINI\b|COMPACT|\b(?:80|90|92) ?MM|X100|DL-200|STOCK|BOX COOLER"
+BIG_COOLER = r"DUAL[- ]?TOWER|PEERLESS|PHANTOM SPIRIT|AK620|AG620|NH-D15|DARK ROCK PRO|ASSASSIN (?:IV|III|SPIRIT)|FROZEN EDGE|AK500"
+
+
+def cooler_attrs(u, price):
+    """Air cooler: heat it can handle (W) and the sockets it fits.
+    Small/compact coolers and anything under ৳2,000 are ~95 W class: fine for a 65 W chip, not for a 120 W one.
+    A cooler named for one brand only ("... Intel CPU Cooler", Arctic Alpine 17 = LGA1700, Alpine 23 = AMD) fits only that brand."""
+    p = price or 0
+    if re.search(BIG_COOLER, u) or p >= 5000:
+        cap = 220
+    elif re.search(SMALL_COOLER, u) or p < 2000:
+        cap = 95
+    else:
+        cap = 150
+    out = {"cap": cap, "aio": 0}
+    intel, amd = bool(re.search(r"\bINTEL\b|LGA ?\d{3,4}|ALPINE 17", u)), bool(re.search(r"\bAMD\b|\bAM[45]\b|ALPINE 23", u))
+    if intel != amd:
+        out["sock"] = "intel" if intel else "amd"
+    return out
+
+
 def classify(cat, name, price=None):
     u = " " + name.upper().replace("–", "-") + " "
     if re.search(r"LAPTOP|NOTEBOOK|SO-?DIMM|MACBOOK", u) or ACCESSORY.search(u):
@@ -198,15 +220,11 @@ def classify(cat, name, price=None):
         if re.search(r"PASTE|COMPOUND|FAN HUB|CONTROLLER|CASE FAN|COOLING PAD|THERMAL PAD|\b(?:3|4|5) ?IN ?1\b|FAN PACK|FAN KIT", u):
             return None, None
         if re.search(r"LIQUID|\bAIO\b|WATER|ARCTIC LIQUID", u):
-            r = re.search(r"\b(120|240|280|360|420)\b", u)
+            r = re.search(r"(?<!\d)(120|240|280|360|420)(?!\d)", u)
             size = int(r.group(1)) if r else 240
+            if (price or 0) and price < 4000:   # no real liquid cooler costs this little: a misread price or a fan kit
+                return None, None
             return None, {"cap": {120: 150, 240: 230, 280: 250, 360: 300, 420: 320}[size], "aio": size}
-        if re.search(r"LOW[- ]?PROFILE|AG200|AN600|\bL9|\bL12", u):
-            cap = 95
-        elif re.search(r"DUAL[- ]?TOWER|PEERLESS|PHANTOM SPIRIT|AK620|AG620|NH-D15|DARK ROCK PRO|ASSASSIN|FROZEN EDGE|AK500", u) or (price or 0) >= 5000:
-            cap = 220
-        else:
-            cap = 150
-        return None, {"cap": cap, "aio": 0}
+        return None, cooler_attrs(u, price)
 
     return None, None

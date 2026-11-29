@@ -380,3 +380,33 @@ describe("Editing / 3D graphics cards", () => {
     assert.equal(BB.cleanName("Intel Core i5-14400F Processor"), "Intel Core i5-14400F Processor");
   });
 });
+
+describe("CPU coolers", () => {
+  // the real ৳3 lakh build that got a ৳1,200 Intel-only cooler on an AM5 Ryzen 7 9800X3D; old crawls rated it 150 W, any socket
+  const items = [
+    { id: "c1", s: "Star Tech", c: "cpu", n: "AMD Ryzen 7 9800X3D", p: 46000, st: 1, u: "https://c1", m: "r7-9800x3d" },
+    { id: "g1", s: "Star Tech", c: "gpu", n: "RTX 5070 Ti", p: 175000, st: 1, u: "https://g1", m: "rtx5070ti" },
+    { id: "q1", s: "Ryans", c: "cooler", n: "Arctic Alpine 17 CO Black Air CPU Cooler #ACA", p: 1200, st: 1, u: "https://q1", a: { cap: 150, aio: 0 } },
+    { id: "q2", s: "Ryans", c: "cooler", n: "Value Top GLACIO X200W RGB White Air CPU Cooler", p: 1650, st: 1, u: "https://q2", a: { cap: 150, aio: 0 } },
+    { id: "q3", s: "Star Tech", c: "cooler", n: "Ocypus Gamma A40 BK Single Tower Air CPU Cooler", p: 2100, st: 1, u: "https://q3", a: { cap: 150, aio: 0 } },
+    { id: "q4", s: "Star Tech", c: "cooler", n: "upHere UP2K6 Dual Tower Air CPU Cooler", p: 3490, st: 1, u: "https://q4", a: { cap: 220, aio: 0 } },
+    { id: "q5", s: "Star Tech", c: "cooler", n: "1st Player TS1 ARGB 360mm AIO Black Liquid CPU Cooler", p: 2000, st: 1, u: "https://q5", a: { cap: 300, aio: 360 } },
+  ];
+  test("TC-E39 [regression DEF-30] a cooler must fit the CPU's socket and handle its heat, even from an old price list", () => {
+    const BB = engine(); BB.applyCatalog(miniCatalog(items));
+    const q = id => BB.Q.find(o => o.id === id);
+    assert.equal(q("q1").sock, "intel"); assert.equal(q("q1").cap, 95);
+    assert.equal(q("q2").cap, 95, "a ৳1,650 cooler is a budget cooler");
+    assert.equal(q("q5"), undefined, "a '360 mm liquid cooler' at ৳2,000 is a misread price");
+    const cpu = BB.C.find(c => c.id === "r7-9800x3d");
+    assert.equal(BB.coolOk(cpu, q("q1")), false, "Intel-only cooler on AM5");
+    assert.equal(BB.coolOk(cpu, q("q3")), true);
+  });
+  test("TC-E40 [decision table] the builder never picks a cooler that doesn't fit; ৳2.5 lakh+ builds get a dual-tower or liquid cooler", () => {
+    const BB = engine({ cpu: "r7-9800x3d" }); BB.applyCatalog(miniCatalog(items));
+    const mid = BB.build(150000, "gaming").x, top = BB.build(300000, "gaming").x;
+    for (const x of [mid, top]) assert.ok(BB.coolOk(x.cpu, x.cooler), `${x.cpu.n} with ${x.cooler.n}`);
+    assert.notEqual(mid.cooler.id, "q1");
+    assert.ok(top.cooler.cap >= 220, `৳3 lakh build got ${top.cooler.n}`);
+  });
+});

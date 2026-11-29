@@ -71,6 +71,14 @@ CASES = [
     ("cooler", "Arctic Liquid Freezer III 360 A-RGB", 14000, {"cap": 300, "aio": 360}),
     ("cooler", "Deepcool AG200 Low Profile", 1800, {"cap": 95}),
     ("cooler", "Arctic MX-4 Thermal Paste", 900, None),
+    # regression DEF-30: a ৳1,200 Intel-only compact cooler was given to a 120 W AM5 Ryzen 7 9800X3D
+    ("cooler", "Arctic Alpine 17 CO Black Air CPU Cooler #ACA", 1200, {"cap": 95, "sock": "intel"}),
+    ("cooler", "Arctic Alpine 23 CO Compact AMD CPU Cooler", 890, {"cap": 95, "sock": "amd"}),
+    ("cooler", "Value Top GLACIO X200W RGB White Air CPU Cooler", 1650, {"cap": 95}),
+    ("cooler", "Thermalright Assassin X 120 Refined SE PLUS CPU Cooler", 2800, {"cap": 150}),
+    ("cooler", "upHere UP2K6 Dual Tower Air CPU Cooler", 3490, {"cap": 220}),
+    ("cooler", "Ocypus SIGMA L36 PRO BK 360mm AIO Liquid CPU Cooler", 11999, {"cap": 300, "aio": 360}),
+    ("cooler", "1st Player TS1 ARGB 360mm AIO Black Liquid CPU Cooler", 2000, None),
 ]
 
 
