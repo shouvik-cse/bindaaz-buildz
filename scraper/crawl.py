@@ -53,12 +53,17 @@ CHALLENGE_RX = re.compile(r"just a moment|cf-chl|challenge-platform|checking you
 WHY = {"robots": "blocked by the shop's robots.txt (the crawler respects it)", 403: "HTTP 403: the shop refuses automated requests from GitHub's servers",
        429: "HTTP 429: too many requests, the shop asked us to slow down", 404: "HTTP 404: category page not found",
        "challenge": "the shop showed a bot check (captcha / 'Just a moment') instead of products",
-       "failed": "no answer from the shop (timeout or connection error)", "empty": "page opened but no products were recognised"}
-_robots, _last = {}, {}
+       "failed": "no answer from the shop (timeout or connection error)", "empty": "page opened but no products were recognised",
+       "partial": "the shop stopped answering part-way; the rest of this category is from the last run"}
+_robots, _last, _slow = {}, {}, {}   # _slow: extra seconds between requests for a shop that asked us to slow down
+STALE_MAX = 8        # runs (every 6 h) a product is kept while its category can't be read
+RETRY_WAIT = 60       # seconds to rest a shop before trying its failed categories again
+TRY_AGAIN = (429, "failed", "challenge", "partial", 403)   # errors worth one more try after a rest
 
 BAD_HREF = re.compile(r"(/category/|[?&](page|sort|limit|order|filter)=|cart|compare|wishlist|login|register|account|checkout|"
                       r"javascript:|tel:|mailto:|/blog|/brand|/offer|/tag/|/search|whatsapp|facebook|youtube|#)", re.I)
 PRICE_RX = re.compile(r"(?:৳|Tk\.?|BDT)\s*([\d,]{3,})|([\d,]{3,})\s*৳")
+FALLBACK_RX = re.compile(r"(?:৳|Tk\.?|BDT)\s*(\d[\d,]{2,})|(?<![\w.-])(\d{1,3}(?:,\d{2,3})+)\s*৳")
 NOISE_RX = re.compile(r"(Save|Regular\s*Price|Was|EMI[^৳]{0,30}|Discount)\s*:?\s*(?:৳|Tk\.?|BDT)?\s*[\d,]+\s*৳?", re.I)
 OOS_RX = re.compile(r"out\s*of\s*stock|stock\s*out|up\s*coming|pre[\s-]*order|to be announced|call for price|sold out", re.I)
 
@@ -109,10 +114,11 @@ def get(url):
     if not allowed(url):
         return "robots", ""
     host = urlparse(url).netloc
-    wait = random.uniform(*DELAY) - (time.time() - _last.get(host, 0))
+    wait = random.uniform(*DELAY) + _slow.get(host, 0) - (time.time() - _last.get(host, 0))
     if wait > 0:
         time.sleep(wait)
-    for attempt in range(3):
+    status = "failed"
+    for attempt in range(4):
         _last[host] = time.time()
         try:
             r = session.get(url, timeout=30)
@@ -121,12 +127,20 @@ def get(url):
                 if len(r.text) < 60000 and CHALLENGE_RX.search(r.text[:20000]) and "৳" not in r.text and "Tk" not in r.text:
                     return "challenge", ""
                 return 200, r.text
-            if r.status_code in (403, 404, 410, 429):
+            if r.status_code in (403, 404, 410):
                 return r.status_code, ""
+            status = r.status_code
+            if r.status_code == 429 or r.status_code >= 500:
+                # "too many requests" / overloaded: wait as long as the shop asks (or longer each time), and
+                # from now on go slower with this shop
+                _slow[host] = min(_slow.get(host, 0) + 3, 12)
+                ra = r.headers.get("Retry-After", "")
+                time.sleep(min(int(ra), 180) if ra.isdigit() else 20 * (attempt + 1))
+                continue
         except requests.RequestException:
-            pass
+            status = "failed"
         time.sleep(5 * (attempt + 1))
-    return "failed", ""
+    return status if status == 429 else "failed", ""
 
 
 OLD_RX = re.compile(r"old|regular|save|emi|was|strike|line-through|before|off|mrp|discount-amount", re.I)
@@ -161,8 +175,10 @@ def card_price(node_or_text):
                 if price:
                     break
     if price is None:
+        # backup scan of the card's text: "৳ 41,999" / "Tk 48,300", or "39,900৳" only with a thousands comma, so a
+        # spec number in front of an empty price ("UHD Graphics 730" + "৳") is never taken as the price
         t = NOISE_RX.sub(" ", text)
-        for m in PRICE_RX.finditer(t):
+        for m in FALLBACK_RX.finditer(t):
             price = to_int(m.group(1) or m.group(2))
             if price:
                 break
@@ -201,7 +217,8 @@ def page_url(base, n, paging="query"):
 
 TAIL_RX = re.compile(r"\s*[-–|]?\s*(?:best\s+)?price\s+in\s+(?:bangladesh|bd)(?:\s+\d{4})?\s*$|\s+in\s+bd\s*$", re.I)
 CUT_RX = re.compile(r"\s*(?:\.{2,}|…).*$")          # "Name cut here ..." (and anything a shop adds after the dots)
-SKU_RX = re.compile(r"\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$")  # Ryans' own stock code at the end: "02.02.743.25"
+SKU_RX = re.compile(r"\s*<br\s*/?>.*$|\s*Product Id\s*:.*$|\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$", re.I)
+# Ryans' own stock code at the end ("02.02.743.25"), also as "<br> Product Id: 01.01.024.423" in their link titles
 
 
 UPPER = {"rtx", "gtx", "rx", "xt", "gt", "amd", "asus", "msi", "rog", "tuf", "ddr4", "ddr5", "ssd", "nvme", "oc", "atx",
@@ -221,7 +238,7 @@ def full_name(name, card, href=""):
         stem = CUT_RX.sub("", name).lower()
         opts = [clean(x.get("title")) for x in card.find_all(["a", "h2", "h3", "h4", "div", "span"]) if x.get("title")]
         opts += [clean(i.get("alt")) for i in card.find_all("img") if i.get("alt")]
-        opts = [TAIL_RX.sub("", o) for o in opts if o]
+        opts = [TAIL_RX.sub("", SKU_RX.sub("", o)) for o in opts if o]
         best = [o for o in opts if o.lower().startswith(stem[:20]) and len(o) > len(stem)]
         if best:
             return max(best, key=len)
@@ -352,12 +369,12 @@ def crawl_category(shop, cat, path, max_pages):
     for url in cands:
         items, err = crawl_listing(shop, url, max_pages)
         if items:
-            return items, None
+            return items, err          # err is None, or "partial" when a later page failed
     for url in discover(shop, cat, set(cands)):
         print(f"    trying {url} (found in the shop's menu)", file=sys.stderr)
         items, e = crawl_listing(shop, url, max_pages)
         if items:
-            return items, None
+            return items, e
     return [], err
 
 
@@ -368,7 +385,8 @@ def crawl_listing(shop, base, max_pages):
         status, html = get(url)
         if status != 200:
             print(f"    page {n}: {status}", file=sys.stderr)
-            return items, (status if n == 1 else None)
+            # a later page failing means the category is incomplete: say so, so the missing part can be kept from the last run
+            return items, (status if n == 1 else "partial")
         if n == 1 and SAVE_DIR:   # keep a copy of the page, so a layout problem can be inspected later
             name = re.sub(r"[^\w]+", "_", shop["name"] + urlparse(url).path).strip("_")[:80]
             (SAVE_DIR / f"{name}.html").write_text(html, encoding="utf-8")
@@ -395,6 +413,9 @@ LOW_PRICE = 0.3   # a CPU/GPU listed under 30% of its usual price is not used by
 def finish(raw, shop, cat):
     out = []
     for c in raw:
+        if c["p"] and str(c["p"]) in re.findall(r"\d{3,5}", c["n"].replace(",", "")):
+            # the "price" is a number from the name (X870 → ৳870, i9-12900 → ৳12,900): a misread, not a price
+            c = dict(c, p=None, st=0)
         model, attrs = classify(cat, c["n"], c["p"])
         it = {"id": item_id(c["u"]), "s": shop, "c": cat, "n": c["n"], "p": c["p"], "st": c["st"], "u": c["u"]}
         if c.get("i"):
@@ -445,23 +466,41 @@ def main():
     for it in old.get("items", []):
         keep.setdefault((it["s"], it["c"]), []).append(it)
 
-    items, report = [], []
-    for shop in cfg:
-        if args.shop and shop["name"] != args.shop:
-            continue
-        for cat, path in shop["categories"].items():
-            if args.cat and cat != args.cat:
-                continue
-            print(f"{shop['name']} / {cat}: {path if isinstance(path, str) else ' | '.join(path)}")
-            raw, err = crawl_category(shop, cat, path, 1 if args.check else args.pages)
+    pages = 1 if args.check else args.pages
+    results, todo = {}, [(shop, cat, path) for shop in cfg if not args.shop or shop["name"] == args.shop
+                         for cat, path in shop["categories"].items() if not args.cat or cat == args.cat]
+    for shop, cat, path in todo:
+        print(f"{shop['name']} / {cat}: {path if isinstance(path, str) else ' | '.join(path)}")
+        raw, err = crawl_category(shop, cat, path, pages)
+        results[(shop["name"], cat)] = (finish(raw, shop["name"], cat), err)
+        print(f"    {len(raw)} products" + (f"  ERROR {err}" if err else ""))
+
+    # second chance: a shop that refused or stopped answering gets a rest, then its failed categories are tried again
+    again = [t for t in todo if results[(t[0]["name"], t[1])][1] in TRY_AGAIN]
+    if again and not args.check:
+        print(f"\nRetrying {len(again)} categories after a {RETRY_WAIT}s rest: " + ", ".join(f"{s['name']}/{c}" for s, c, _ in again))
+        time.sleep(RETRY_WAIT)
+        for shop, cat, path in again:
+            raw, err = crawl_category(shop, cat, path, pages)
             got = finish(raw, shop["name"], cat)
-            used = sum(1 for g in got if "m" in g or "a" in g)
-            report.append((shop["name"], cat, len(got), used, err))
-            print(f"    {len(got)} products ({used} usable by the builder)" + (f"  ERROR {err}" if err else ""))
-            if not got and keep.get((shop["name"], cat)):
-                print("    keeping last run's products for this category (marked stale)")
-                got = [dict(i, stale=1) for i in keep[(shop["name"], cat)]]
-            items.extend(got)
+            if len(got) >= len(results[(shop["name"], cat)][0]):
+                results[(shop["name"], cat)] = (got, err)
+            print(f"    {shop['name']} / {cat}: {len(raw)} products" + (f"  ERROR {err}" if err else ""))
+
+    items, report = [], []
+    for shop, cat, _ in todo:
+        got, err = results[(shop["name"], cat)]
+        used = sum(1 for g in got if "m" in g or "a" in g)
+        report.append((shop["name"], cat, len(got), used, err))
+        old_here = keep.get((shop["name"], cat), [])
+        if old_here and (not got or err == "partial"):
+            # nothing (or only part) came back: keep last run's products that weren't seen this time, marked stale
+            have = {g["id"] for g in got}
+            # "stale" counts the runs since the product was last seen; after STALE_MAX runs (2 days) it's dropped
+            extra = [dict(i, stale=i.get("stale", 0) + 1) for i in old_here if i["id"] not in have and i.get("stale", 0) < STALE_MAX]
+            print(f"    {shop['name']} / {cat}: keeping {len(extra)} products from the last run (marked stale)")
+            got = got + extra
+        items.extend(got)
 
     if args.check:
         summary(report)

@@ -410,3 +410,31 @@ describe("CPU coolers", () => {
     assert.ok(top.cooler.cap >= 220, `৳3 lakh build got ${top.cooler.n}`);
   });
 });
+
+describe("Misread prices and names in a saved price list", () => {
+  test("TC-E41 [regression DEF-31/32] a ৳3,200 32GB kit is not used; Ryans '<br> Product Id:' text is removed", () => {
+    const ram = (id, n, p) => ({ id, s: "Tech Land", c: "ram", n, p, st: 1, u: `https://${id}`, a: { mem: "DDR4", gb: 32, k: 2, mhz: 3200 } });
+    const BB = engine();
+    BB.applyCatalog(miniCatalog([
+      ram("r1", "CORSAIR VENGEANCE RGB PRO SL 32GB (2x16GB) DDR4 3200MHz Desktop RAM", 3200),
+      ram("r2", "Kit A 32GB (2x16GB) DDR4", 34000), ram("r3", "Kit B 32GB (2x16GB) DDR4", 36000), ram("r4", "Kit C 32GB (2x16GB) DDR4", 35500),
+      { id: "c1", s: "Ryans", c: "cpu", n: "Intel Core i5 12400 Processor (OEM/Tray)<br> Product Id: 01.01.024.322", p: 17900, st: 1, u: "https://c1", m: "i5-12400" },
+    ]));
+    assert.equal(BB.R.find(r => r.id === "r1"), undefined);
+    assert.equal(BB.CAT.find(i => i.id === "c1").n, "Intel Core i5 12400 Processor (OEM/Tray)");
+  });
+});
+
+describe("Impossible prices in All Products", () => {
+  test("TC-E42 [regression DEF-35] a misread price (spec number, model number) shows as not available, not at that price", () => {
+    const BB = engine();
+    BB.applyCatalog(miniCatalog([
+      { id: "a", s: "Tech Land", c: "cpu", n: "INTEL CORE I5 13400 13TH GEN RAPTOR LAKE PROCESSOR", p: 730, st: 1, u: "https://a" },
+      { id: "b", s: "Tech Land", c: "board", n: "Gigabyte X870 Aorus Elite Wifi7 DDR5 AM5 ATX Motherboard", p: 870, st: 1, u: "https://b" },
+      { id: "c", s: "Tech Land", c: "gpu", n: "AFOX GeForce GT 1030 2GB GDDR5 Low Profile", p: 5000, st: 1, u: "https://c" },
+    ]));
+    const by = Object.fromEntries(BB.CAT.map(i => [i.id, i]));
+    assert.deepEqual([by.a.p, by.a.st, by.b.p, by.b.st], [null, 0, null, 0]);
+    assert.deepEqual([by.c.p, by.c.st], [5000, 1], "a real budget card keeps its price");
+  });
+});

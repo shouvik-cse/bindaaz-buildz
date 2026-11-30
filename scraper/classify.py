@@ -182,6 +182,9 @@ def classify(cat, name, price=None):
         if gb not in (8, 16, 24, 32, 48, 64, 96, 128):
             return None, None
         mhz = re.search(r"(\d{4})\s*(?:MHZ|MT/S|HZ)", u) or re.search(r"DDR[45]-(\d{4})", u)
+        # no desktop memory costs under ৳200 per GB: a lower number is a misread (e.g. "3200" taken from "3200MHz")
+        if price and price < gb * 200:
+            return None, None
         return None, {"mem": "DDR" + mt.group(1), "gb": gb, "k": sticks, "mhz": int(mhz.group(1)) if mhz else None}
 
     if cat == "ssd":

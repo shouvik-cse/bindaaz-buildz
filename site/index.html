@@ -475,7 +475,7 @@ function markStock(){for(const id of['cpuP','gpuP']){const sel=$(id);for(const o
  if(sel.selectedOptions[0]&&sel.selectedOptions[0].disabled){sel.value='any';sel.dispatchEvent(new Event('change',{bubbles:true}))}sel._sp&&sel._sp()}}
 function fillShops(j){const all=j.shopsAll||j.shops||[],n=j.shopCounts||{};
  $('cshop').innerHTML='<option value="">All Shops</option>'+all.map(x=>{const c=n[x];return`<option value="${esc(x)}"${c===0?' disabled':''}>${esc(x)}${c===0?' (prices updating)':c?` (${c.toLocaleString('en-IN')})`:''}</option>`}).join('')}
-function loadFull(){if(fullP)return fullP;fullP=(async()=>{const j=await getJSON('catalog.json');if(j&&Array.isArray(j.items)&&j.items.length){BB.CAT=j.items;for(const it of BB.CAT)it.n=BB.cleanName(it.n);full=true;if(!BB.META){BB.applyCatalog(j);rerun();renderPrices()}}renderCat()})();return fullP}
+function loadFull(){if(fullP)return fullP;fullP=(async()=>{const j=await getJSON('catalog.json');if(j&&Array.isArray(j.items)&&j.items.length){BB.CAT=j.items;for(const it of BB.CAT)BB.tidy(it);full=true;if(!BB.META){BB.applyCatalog(j);rerun();renderPrices()}}renderCat()})();return fullP}
 (async()=>{let j=await getJSON('parts.json');if(!(j&&Array.isArray(j.items)&&j.items.length)){j=await getJSON('catalog.json');if(j&&j.items&&j.items.length)full=true}
  if(j&&Array.isArray(j.items)&&j.items.length){BB.applyCatalog(j);if(j.total)BB.META.total=j.total;fillShops(j);markStock();
   $('pstatus').textContent=status();renderPrices();rerun()}

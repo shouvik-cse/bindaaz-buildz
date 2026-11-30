@@ -71,6 +71,9 @@ CASES = [
     ("cooler", "Arctic Liquid Freezer III 360 A-RGB", 14000, {"cap": 300, "aio": 360}),
     ("cooler", "Deepcool AG200 Low Profile", 1800, {"cap": 95}),
     ("cooler", "Arctic MX-4 Thermal Paste", 900, None),
+    # regression DEF-31: Tech Land 32GB kit read as ৳3,200 (the "3200MHz" speed) instead of ৳34,000
+    ("ram", "CORSAIR VENGEANCE RGB PRO SL 32GB (2x16GB) DDR4 3200MHz Desktop RAM", 3200, None),
+    ("ram", "CORSAIR VENGEANCE RGB PRO SL 32GB (2x16GB) DDR4 3200MHz Desktop RAM", 34000, {"gb": 32, "k": 2, "mem": "DDR4"}),
     # regression DEF-30: a ৳1,200 Intel-only compact cooler was given to a 120 W AM5 Ryzen 7 9800X3D
     ("cooler", "Arctic Alpine 17 CO Black Air CPU Cooler #ACA", 1200, {"cap": 95, "sock": "intel"}),
     ("cooler", "Arctic Alpine 23 CO Compact AMD CPU Cooler", 890, {"cap": 95, "sock": "amd"}),

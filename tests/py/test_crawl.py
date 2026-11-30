@@ -320,3 +320,106 @@ def test_techland_save_badge_is_not_the_card():
     assert got == {"Intel Core i3 12100T 12th Gen Alder Lake LGA 1700 Processor": (13400, 1),
                    "AMD Ryzen 5 PRO 5650GE 4.4GHz Processor with Radeon Graphics": (15999, 1)}
     assert all(c["i"] for c in cards), "photo still found"
+
+
+@pytest.mark.parametrize("raw", [
+    "Intel 12th Gen Alder Lake Core i5 12400 Processor (OEM/Tray)<br> Product Id: 01.01.024.322",
+    "Intel 12th Gen Alder Lake Core i5 12400 Processor (OEM/Tray)<br/>Product Id: 01.01.024.322",
+    "Intel 12th Gen Alder Lake Core i5 12400 Processor (OEM/Tray) Product Id: 01.01.024.322",
+])
+def test_ryans_product_id_text_removed(raw):
+    """TC-K26 [regression DEF-32] Ryans link titles carry "<br> Product Id: …" (715 names on the live site)."""
+    card = BeautifulSoup(f'<div><a href="/x" title="{raw}">Intel 12th Gen Alder Lake Core i5 12400 Processor ...</a></div>', "html.parser")
+    assert crawl.full_name("Intel 12th Gen Alder Lake Core i5 12400 Processor ...", card) == \
+        "Intel 12th Gen Alder Lake Core i5 12400 Processor (OEM/Tray)"
+    assert crawl.full_name(raw, None) == "Intel 12th Gen Alder Lake Core i5 12400 Processor (OEM/Tray)"
+
+
+# --- regression DEF-33: in the 30 Nov crawl Tech Land answered for cpu and cooler, then refused every later category,
+#     so 6 of its 8 categories were last run's data; a refusal on a later page silently cut a category short
+class _Resp:
+    def __init__(self, code, text="", headers=None):
+        self.status_code, self.text, self.headers, self.encoding = code, text, headers or {}, "utf-8"
+        self.content, self.apparent_encoding = text.encode(), "utf-8"
+
+
+def _page(names):
+    return "".join(f'<div class="p-item"><a class="p-item-name" href="https://www.techlandbd.com/{n}">{n} product name</a>'
+                   f'<span class="p-item-price">5,000৳</span></div>' for n in names)
+
+
+def test_too_many_requests_waits_and_retries(monkeypatch):
+    """TC-K27 [regression DEF-33] HTTP 429 → wait as long as the shop asks (Retry-After), retry, and go slower after."""
+    answers = [_Resp(429, headers={"Retry-After": "7"}), _Resp(200, _page(["a"]))]
+    slept = []
+    monkeypatch.setattr(crawl, "allowed", lambda u: True)
+    monkeypatch.setattr(crawl.session, "get", lambda u, timeout: answers.pop(0))
+    monkeypatch.setattr(crawl.time, "sleep", slept.append)
+    monkeypatch.setattr(crawl, "_slow", {})
+    status, html = crawl.get("https://www.techlandbd.com/pc-components/motherboard")
+    assert status == 200 and "a product name" in html
+    assert 7 in slept and crawl._slow["www.techlandbd.com"] > 0
+
+
+def test_category_cut_short_is_reported_and_completed_from_last_run(tmp_path, monkeypatch):
+    """TC-K28 [regression DEF-33] page 2 refused → error 'partial'; products from page 2 of the last run are kept
+    (marked stale) instead of disappearing; a category that fails again after the rest is retried once."""
+    shop = {"name": "Tech Land", "base": "https://www.techlandbd.com", "categories": {"board": "/pc-components/motherboard"}}
+    old = [{"id": crawl.item_id(f"https://www.techlandbd.com/{n}"), "s": "Tech Land", "c": "board", "n": f"{n} product name",
+            "p": 5000, "st": 1, "u": f"https://www.techlandbd.com/{n}"} for n in ("a", "b", "c")]
+    calls = []
+    def fake_get(url):
+        calls.append(url)
+        return (200, _page(["a"])) if "page=" not in url else (429, "")
+    monkeypatch.setattr(crawl, "get", fake_get)
+    monkeypatch.setattr(crawl.time, "sleep", lambda s: None)
+    monkeypatch.setattr(crawl, "SHOPS", tmp_path / "shops.json")
+    (tmp_path / "shops.json").write_text(json.dumps({"shops": [shop]}))
+    monkeypatch.setattr(crawl, "OUT", tmp_path / "catalog.json")
+    (tmp_path / "catalog.json").write_text(json.dumps({"items": old}))
+    monkeypatch.setattr(sys, "argv", ["crawl.py"])
+    assert crawl.main() == 0
+    items = {i["n"][0]: i for i in json.loads((tmp_path / "catalog.json").read_text())["items"]}
+    assert set(items) == {"a", "b", "c"}
+    assert "stale" not in items["a"] and items["b"]["stale"] == 1
+    assert sum("page=2" in u for u in calls) == 2, "retried once after a rest"
+
+
+def test_products_kept_from_old_runs_expire(tmp_path, monkeypatch):
+    """TC-K29 [boundary] a product kept for STALE_MAX runs is dropped, so the site never shows days-old prices."""
+    shop = {"name": "Tech Land", "base": "https://www.techlandbd.com", "categories": {"ram": "/pc-components/ram"}}
+    old = [{"id": "x1", "s": "Tech Land", "c": "ram", "n": "old kit", "p": 9000, "st": 1, "u": "https://www.techlandbd.com/x1", "stale": crawl.STALE_MAX - 1},
+           {"id": "x2", "s": "Tech Land", "c": "ram", "n": "older kit", "p": 9000, "st": 1, "u": "https://www.techlandbd.com/x2", "stale": crawl.STALE_MAX}]
+    monkeypatch.setattr(crawl, "get", lambda url: (429, ""))
+    monkeypatch.setattr(crawl.time, "sleep", lambda s: None)
+    monkeypatch.setattr(crawl, "SHOPS", tmp_path / "shops.json")
+    (tmp_path / "shops.json").write_text(json.dumps({"shops": [shop]}))
+    monkeypatch.setattr(crawl, "OUT", tmp_path / "catalog.json")
+    (tmp_path / "catalog.json").write_text(json.dumps({"items": old}))
+    monkeypatch.setattr(sys, "argv", ["crawl.py"])
+    crawl.main()
+    left = json.loads((tmp_path / "catalog.json").read_text())["items"]
+    assert [i["id"] for i in left] == ["x1"] and left[0]["stale"] == crawl.STALE_MAX
+
+
+@pytest.mark.parametrize("name, read, kept", [
+    ("Gigabyte X870 Aorus Elite Wifi7 DDR5 AM5 ATX Motherboard", 870, False),
+    ("INTEL CORE I9-12900 16 CORES 24 THREADS 12TH GEN ALDER LAKE", 12900, False),
+    ("Gigabyte X870 Aorus Elite Wifi7 DDR5 AM5 ATX Motherboard", 42500, True),
+])
+def test_number_from_the_name_is_not_a_price(name, read, kept):
+    """TC-K30 [regression DEF-34] old Tech Land data had model numbers as prices (X870 → ৳870, B760 → ৳760)."""
+    [it] = crawl.finish([{"n": name, "p": read, "st": 1, "u": "https://www.techlandbd.com/x"}], "Tech Land", "board")
+    assert (it["p"] == read and it["st"] == 1) if kept else (it["p"] is None and it["st"] == 0)
+
+
+def test_spec_number_before_an_empty_price_is_not_the_price():
+    """TC-K31 [regression DEF-35] Tech Land card with an empty price ("৳" only) after the spec list: the i5-13400 was
+    saved at ৳730 ("UHD Graphics 730"), the i7-12700K at ৳770. Now: no price, not in stock."""
+    card = ('<div class="v2-card-lift"><a href="https://www.techlandbd.com/i5-13400"><h2>INTEL CORE I5 13400 13TH GEN RAPTOR LAKE PROCESSOR</h2></a>'
+            '<ul><li>Socket/Cores: LGA 1700 | 10C / 16T</li><li>Integrated GPU: UHD Graphics 730</li></ul>'
+            '<div class="mt-auto"><div class="text-red-600 font-bold">৳</div><button>Buy Now</button></div></div>')
+    assert crawl.card_price(BeautifulSoup(card, "html.parser").div) == (None, 0)
+    assert crawl.card_price("Integrated GPU: UHD Graphics 730 ৳") == (None, 0)
+    assert crawl.card_price("Graphics 730 ৳ 23,500") == (23500, 1)
+    assert crawl.card_price("Intel Core i5 39,900৳") == (39900, 1)

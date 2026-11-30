@@ -176,6 +176,12 @@ BB.listing=o=>{if(isFixed(o))return null;if(o.live)return{url:o.url,shop:o.shop,
    (an instalment, a "save" amount, a bundle price): with 3+ in-stock listings, anything under
    BB.LOW x the median is not used. Out-of-stock listings are never used. */
 BB.LOW=0.6;
+/* a listing with an impossible price (a misread: spec or model number, e.g. "UHD Graphics 730" → ৳730) is shown as
+   not available rather than at that price, in All Products too */
+const FLOOR=BB.FLOOR={cpu:1500,gpu:5000,board:2500,ram:500,ssd:800,psu:800,case:800,cooler:200};
+const tidy=BB.tidy=it=>{it.n=cleanName(it.n);const a=it.a||{};
+ if(it.p&&(it.p<(FLOOR[it.c]||0)||(it.c==='ram'&&a.gb&&it.p<a.gb*200)||(String(it.n).replace(/,/g,'').match(/\d{3,5}/g)||[]).includes(String(it.p)))){it.p=null;it.st=0}
+ return it};
 /* air coolers (same rules as scraper/classify.py, so a price list saved before them is also right):
    small or under ৳2,000 = 95 W class; one brand in the name = that socket only (Arctic Alpine 17 is LGA1700, Alpine 23 AMD) */
 const SMALLQ=/LOW[- ]?PROFILE|AG200|AN600|\bL9|\bL12|ALPINE|\bMINI\b|COMPACT|\b(?:80|90|92) ?MM|X100|DL-200|STOCK|BOX COOLER/,
@@ -186,11 +192,11 @@ const coolerFix=BB.coolerFix=(n,p,a)=>{const u=String(n).toUpperCase();if(a.aio)
  return{cap:Math.min(cap,a.cap||cap),sock:i!==m?(i?'intel':'amd'):a.sock}};
 /* shop names as shown: Ryans' stock code ("... 02.01.006.428") removed, a cut name ends in "…" (the crawler completes names
    from the next price update on; this also tidies names saved before that) */
-const cleanName=BB.cleanName=n=>{n=String(n||'').replace(/\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$/,'');
+const cleanName=BB.cleanName=n=>{n=String(n||'').replace(/\s*<br\s*\/?>.*$|\s*Product Id\s*:.*$/i,'').replace(/\s+\d{2}\.\d{2}\.\d{3}\.\d{1,3}\.?\s*$/,'');
  return /(\.{2,}|…)/.test(n)?n.replace(/\s*(\.{2,}|…).*$/,'')+'…':n};
 const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 BB.applyCatalog=function(j){BB.META=j;BB.CAT=j.items||[];const LIVE=BB.LIVE={};
- for(const it of BB.CAT)it.n=cleanName(it.n);
+ for(const it of BB.CAT)tidy(it);
  const offers={};
  for(const it of BB.CAT)if(it.m&&it.st&&it.p)(offers[it.m]=offers[it.m]||[]).push(it);
  for(const m in offers){const o=offers[m],md=o.length>=3?median(o.map(i=>i.p)):0;
@@ -204,14 +210,15 @@ BB.applyCatalog=function(j){BB.META=j;BB.CAT=j.items||[];const LIVE=BB.LIVE={};
  for(const it of BB.CAT){const a=it.a;if(!a||!it.p||!mk[it.c])continue;
   const o={id:it.id,n:it.n,p:it.p,st:it.st,shop:it.s,url:it.u,img:it.i,live:1};
   if(it.c==='board')Object.assign(o,{s:a.sock,mem:a.mem,t:a.t,atx:a.ff==='ATX'?1:0,ent:/^A\d/.test(a.ch)?1:0,sp:`${a.ch}, ${a.ff}, ${a.mem}${a.wifi?', Wi-Fi':''}`});
-  else if(it.c==='ram')Object.assign(o,{mem:a.mem,gb:a.gb,sp:`${a.gb} GB ${a.mem}${a.mhz?'-'+a.mhz:''}, ${a.k} stick${a.k>1?'s':''}`});
+  else if(it.c==='ram'){if(it.p<a.gb*200)continue;   // under ৳200/GB is a misread price ("3200" from "3200MHz")
+   Object.assign(o,{mem:a.mem,gb:a.gb,sp:`${a.gb} GB ${a.mem}${a.mhz?'-'+a.mhz:''}, ${a.k} stick${a.k>1?'s':''}`})}
   else if(it.c==='ssd'){if(!a.nv)continue;Object.assign(o,{gb:a.gb,sp:`${a.gb>=1000?a.gb/1000+' TB':a.gb+' GB'} NVMe Gen${a.gen}`,from:a.gen>=5?300000:a.gen>=4?100000:0})}
   else if(it.c==='psu'){const g=/Gold|Platinum|Titanium/.test(a.r);Object.assign(o,{w:a.w,sp:`${a.w} W${a.r?' 80+ '+a.r:''}`,from:g?(a.w>=1000?320000:a.w>=850?220000:120000):0})}
   else if(it.c==='case')Object.assign(o,{t:a.t,atx:a.atx,sp:a.atx?'Fits ATX boards':'mATX / ITX boards only',from:[0,0,70000,150000,260000][a.t]});
   else if(it.c==='cooler'){const f=coolerFix(it.n,it.p,a);if(!f.cap)continue;Object.assign(o,{cap:f.cap,sock:f.sock,sk:f.sock?` (${f.sock==='intel'?'Intel':'AMD'} only)`:'',sp:a.aio?`${a.aio} mm liquid cooler`:a.cap>=200?'Dual-tower air cooler':a.cap<100?'Low-profile air cooler':'Tower air cooler',from:f.cap>=300?280000:f.cap>=230?180000:f.cap>=200?120000:0});o.sp+=o.sk}
   mk[it.c].push(o)}
  // same guard as for CPUs/GPUs: a listing under half the median of comparable in-stock parts is a misread price
- const key={board:o=>o.sp.split(',')[0]+o.mem,ram:o=>o.mem+o.gb+o.sp.split(', ')[1],ssd:o=>o.sp,psu:o=>o.w-o.w%100+o.sp.slice(-6)};
+ const key={board:o=>o.sp.split(',')[0]+o.mem,ram:o=>o.mem+o.gb,ssd:o=>o.sp,psu:o=>o.w-o.w%100+o.sp.slice(-6)};
  for(const c in key){const grp={};for(const o of mk[c])if(o.st)(grp[key[c](o)]=grp[key[c](o)]||[]).push(o.p);
   const md={};for(const k in grp)if(grp[k].length>=3)md[k]=median(grp[k]);
   mk[c]=mk[c].filter(o=>!(o.st&&md[key[c](o)]&&o.p<0.5*md[key[c](o)]))}
